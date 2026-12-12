@@ -101,6 +101,18 @@ int main (int argc, char** argv)
         CHECK (std::abs (rmsDb (b2, 48000) - rmsDb (a2, 48000) + 12) < 0.2, "2-point task: 4 kHz %+.2f dB", rmsDb (b2, 48000) - rmsDb (a2, 48000));
     }
 
+    // 6b. shelves: half gain at corner, full gain far away
+    {
+        Biquad ls; ls.setShelf (48000, 250, 1.2, 9, false);
+        CHECK (std::abs (ls.magnitudeDb (48000, 250) - 4.5) < 0.05, "low shelf at f0 = %.2f dB (4.5)", ls.magnitudeDb (48000, 250));
+        CHECK (std::abs (ls.magnitudeDb (48000, 20) - 9.0) < 0.2, "low shelf at 20 Hz = %.2f dB (~9)", ls.magnitudeDb (48000, 20));
+        CHECK (std::abs (ls.magnitudeDb (48000, 8000)) < 0.1, "low shelf at 8 kHz = %.2f dB (~0)", ls.magnitudeDb (48000, 8000));
+        Biquad hs; hs.setShelf (48000, 4000, 1.2, -6, true);
+        CHECK (std::abs (hs.magnitudeDb (48000, 4000) + 3.0) < 0.05, "high shelf at f0 = %.2f dB (-3)", hs.magnitudeDb (48000, 4000));
+        CHECK (std::abs (hs.magnitudeDb (48000, 100)) < 0.1, "high shelf at 100 Hz = %.2f dB (~0)", hs.magnitudeDb (48000, 100));
+        CHECK (scoreAnswer (250, 9, 250, 9, LowShelf, Bell) == 90, "bell instead of LS = 90 (%d)", scoreAnswer (250, 9, 250, 9, LowShelf, Bell));
+    }
+
     // 7. UI snapshots
     auto snap = [] (MainComponent& mc, const char* path)
     {

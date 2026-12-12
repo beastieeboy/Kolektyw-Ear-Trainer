@@ -44,7 +44,10 @@ class BandBoard : public juce::Component
 public:
     std::vector<float> freqs;
     std::vector<int> sel;      // 0 / +1 / -1 per band (my answer)
+    std::vector<int> selType;  // filter type of my answer per band
     std::vector<int> truth;    // revealed task per band (after check)
+    std::vector<int> truthType;
+    int tool = Bell;           // filter type applied by the next click
     std::vector<int> pts;      // points per task band (after check), -1 none
     int dirMode = 3;           // 1 boost, 2 cut, 3 both
     int maxSel = 1;
@@ -53,7 +56,7 @@ public:
     std::function<void()> onTooMany;
 
     void setBands (std::vector<float> f) { freqs = std::move (f); clear(); }
-    void clear() { sel.assign (freqs.size(), 0); truth.assign (freqs.size(), 0); pts.assign (freqs.size(), -1); locked = false; repaint(); }
+    void clear() { sel.assign (freqs.size(), 0); selType.assign (freqs.size(), 0); truthType.assign (freqs.size(), 0); truth.assign (freqs.size(), 0); pts.assign (freqs.size(), -1); locked = false; repaint(); }
     int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -135,7 +138,11 @@ private:
     juce::Label outLbl, inLbl;
 
     juce::Label srcHdr, setHdr, bandsLbl, corrLbl, gainLbl, dirLbl, qLbl, statHdr;
-    juce::ComboBox bandsBox, corrBox, gainBox, dirBox, qBox;
+    juce::ComboBox bandsBox, corrBox, gainBox, dirBox, qBox, typeBox;
+    juce::Label typeLbl, toolLbl;
+    juce::TextButton toolBell, toolLS, toolHS;
+    void setTool (int t);
+    int typeMode() const { return juce::jmax (1, typeBox.getSelectedId()); } // 1 bell, 2 shelves, 3 both
     juce::ToggleButton matchBtn, autoEqBtn;
     StatsView stats;
 

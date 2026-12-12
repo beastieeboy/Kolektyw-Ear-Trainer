@@ -132,7 +132,7 @@ void ResponseView::paint (juce::Graphics& g)
     g.setColour (col::edge);
     g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
     auto a = r.reduced (36.0f, 18.0f).withTrimmedBottom (4.0f);
-    const float range = 20.0f;
+    const float range = 13.0f;
     auto yFor = [&] (double db) { return a.getCentreY() - (float) juce::jlimit (-range, range, (float) db) / range * a.getHeight() * 0.5f; };
 
     g.setFont (juce::FontOptions (11.0f));
@@ -144,7 +144,7 @@ void ResponseView::paint (juce::Graphics& g)
         g.setColour (col::muted);
         g.drawText (f >= 1000 ? juce::String ((int) (f / 1000)) + "k" : juce::String ((int) f), (int) x - 20, (int) a.getBottom() + 2, 40, 14, juce::Justification::centred);
     }
-    for (int db : { -18, -12, -6, 0, 6, 12, 18 })
+    for (int db : { -12, -9, -6, -3, 0, 3, 6, 9, 12 })
     {
         g.setColour (db == 0 ? col::gridStrong : col::grid);
         g.drawHorizontalLine ((int) yFor (db), a.getX(), a.getRight());
@@ -222,7 +222,8 @@ void BandBoard::toggle (int idx, int dir)
     if (locked || idx < 0 || idx >= (int) sel.size()) return;
     if (dirMode == 1) dir = 1;
     if (dirMode == 2) dir = -1;
-    if (sel[(size_t) idx] == dir) sel[(size_t) idx] = 0;
+    if (sel[(size_t) idx] == dir && selType[(size_t) idx] == tool) sel[(size_t) idx] = 0;
+    else if (sel[(size_t) idx] != 0) { sel[(size_t) idx] = dir; selType[(size_t) idx] = tool; }
     else
     {
         if (sel[(size_t) idx] == 0 && selectedCount() >= maxSel)
@@ -231,6 +232,7 @@ void BandBoard::toggle (int idx, int dir)
             else { if (onTooMany) onTooMany(); return; }
         }
         sel[(size_t) idx] = dir;
+        selType[(size_t) idx] = tool;
     }
     repaint();
     if (onChange) onChange();
@@ -285,7 +287,7 @@ void BandBoard::paint (juce::Graphics& g)
 
         if (! locked && dirMode != 2 && s == 0) drawArrow (upper, 1, col::muted, hov && hoverDir > 0 ? 0.55f : 0.16f, false);
         if (! locked && dirMode != 1 && s == 0) drawArrow (lower, -1, col::muted, hov && hoverDir < 0 ? 0.55f : 0.16f, false);
-        const bool hit = tr != 0 && s == tr;
+        const bool hit = tr != 0 && s == tr && selType[(size_t) i] == truthType[(size_t) i];
         if (hit) drawArrow (tr > 0 ? upper : lower, tr, col::good, 1.0f, true);
         else
         {
@@ -316,6 +318,21 @@ void BandBoard::paint (juce::Graphics& g)
         g.fillRect (lab.reduced (2, 2));
         g.setColour (hit ? col::good : tr != 0 ? col::task : s != 0 ? col::answer.brighter (0.4f) : col::text);
         g.drawText (freqName (freqs[(size_t) i]), lab, juce::Justification::centred);
+
+        auto typeTag = [&] (int ty, juce::Colour c, juce::Rectangle<float> area)
+        {
+            if (ty == Bell) return;
+            g.setFont (juce::FontOptions (n > 20 ? 9.0f : 11.0f, juce::Font::bold));
+            g.setColour (c);
+            g.drawText (ty == LowShelf ? "LS" : "HS", area, juce::Justification::centred);
+        };
+        {
+            auto tagArea = juce::Rectangle<float> (t.getX(), t.getY() + 4, t.getWidth(), 14);
+            if (tr != 0 && truthType[(size_t) i] != Bell) typeTag (truthType[(size_t) i], hit ? col::good : col::task, tagArea);
+            else if (s != 0) typeTag (selType[(size_t) i], col::answer.brighter (0.3f), tagArea);
+            if (tr != 0 && s != 0 && selType[(size_t) i] != truthType[(size_t) i] && selType[(size_t) i] != Bell)
+                typeTag (selType[(size_t) i], col::answer.brighter (0.3f), tagArea.translated (0, 14));
+        }
 
         if (pts[(size_t) i] >= 0)
         {
@@ -440,15 +457,17 @@ MainComponent::MainComponent (bool openAudio)
     mk (gainLbl, "Wielkość zmiany");
     mk (dirLbl, "Kierunek");
     mk (qLbl, "Szerokość (Q)");
+    mk (typeLbl, "Filtry");
 
     for (int n = 3; n <= 20; ++n) bandsBox.addItem (juce::String (n) + T (" pasm"), n);
     bandsBox.addItem (T ("31 pasm (wszystkie)"), 31);
     for (int n = 1; n <= 10; ++n) corrBox.addItem (juce::String (n), n);
-    for (int gdb : { 3, 6, 9, 12, 15, 18 }) gainBox.addItem (juce::String (gdb) + " dB", gdb);
+    for (int gdb : { 3, 6, 9 }) gainBox.addItem (juce::String (gdb) + " dB", gdb);
+    typeBox.addItem (T ("Bell"), 1); typeBox.addItem (T ("Półki low i high"), 2); typeBox.addItem (T ("Bell + półki"), 3);
     dirBox.addItem (T ("Tylko boost"), 1); dirBox.addItem (T ("Tylko cut"), 2); dirBox.addItem (T ("Boost i cut"), 3);
     qBox.addItem ("Q 0,5", 5); qBox.addItem ("Q 0,8", 8); qBox.addItem ("Q 1,2", 12);
     qBox.addItem ("Q 3", 30); qBox.addItem ("Q 10", 100); qBox.addItem (T ("Q 25 (sprzężenie)"), 250);
-    for (auto* b : { &bandsBox, &corrBox, &gainBox, &dirBox, &qBox })
+    for (auto* b : { &bandsBox, &corrBox, &gainBox, &dirBox, &qBox, &typeBox })
     {
         addAndMakeVisible (*b);
         b->setWantsKeyboardFocus (false);
@@ -478,7 +497,7 @@ MainComponent::MainComponent (bool openAudio)
     setupAB (taskBtn, "EQ", col::task, Listen::Task);
     setupAB (answerBtn, "MOJA ODPOWIEDŹ", col::answer, Listen::Answer);
 
-    hint.setText (T ("Spacja: czysty ⇄ EQ   ·   klik w górną połowę = boost, w dolną = cut   ·   Enter: sprawdź / dalej   ·   M: moja odpowiedź"), juce::dontSendNotification);
+    hint.setText (T ("Spacja: czysty ⇄ EQ   ·   góra kafelka = boost, dół = cut   ·   B / L / H: bell, low shelf, high shelf   ·   Enter: sprawdź / dalej   ·   M: moja odpowiedź"), juce::dontSendNotification);
     styleLabel (hint, 12.0f, col::muted);
     hint.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (hint);
@@ -494,6 +513,22 @@ MainComponent::MainComponent (bool openAudio)
         result.setText (T ("Masz już ") + juce::String (corrCount()) + T (" punkty. Odznacz któryś, żeby wybrać inny."), juce::dontSendNotification);
     };
     addAndMakeVisible (board);
+
+    toolLbl.setText (T ("Typ filtra odpowiedzi:"), juce::dontSendNotification);
+    styleLabel (toolLbl, 12.0f, col::muted);
+    addAndMakeVisible (toolLbl);
+    auto setupTool = [this] (juce::TextButton& b, const char* txt, int ty)
+    {
+        b.setButtonText (T (txt));
+        b.setColour (juce::TextButton::buttonOnColourId, col::answer);
+        b.getProperties().set ("fontSize", 13.0f);
+        b.setWantsKeyboardFocus (false);
+        b.onClick = [this, ty] { setTool (ty); };
+        addAndMakeVisible (b);
+    };
+    setupTool (toolBell, "BELL", Bell);
+    setupTool (toolLS, "LOW SHELF", LowShelf);
+    setupTool (toolHS, "HIGH SHELF", HighShelf);
 
     for (auto* b : { &checkBtn, &nextBtn })
     {
@@ -512,7 +547,8 @@ MainComponent::MainComponent (bool openAudio)
 
     // restore
     sourceBox.setSelectedId (props->getIntValue ("source", 1), juce::dontSendNotification);
-    gainBox.setSelectedId (props->getIntValue ("gain2", 9), juce::dontSendNotification);
+    typeBox.setSelectedId (props->getIntValue ("types", 1), juce::dontSendNotification);
+    gainBox.setSelectedId (juce::jlimit (3, 9, props->getIntValue ("gain2", 9) / 3 * 3), juce::dontSendNotification);
     dirBox.setSelectedId (props->getIntValue ("dir", 3), juce::dontSendNotification);
     qBox.setSelectedId (props->getIntValue ("q2", 12), juce::dontSendNotification);
     matchBtn.setToggleState (props->getBoolValue ("match", true), juce::dontSendNotification);
@@ -556,6 +592,7 @@ void MainComponent::saveSettings()
     props->setValue ("gain2", gainBox.getSelectedId());
     props->setValue ("dir", dirBox.getSelectedId());
     props->setValue ("q2", qBox.getSelectedId());
+    props->setValue ("types", typeBox.getSelectedId());
     props->setValue ("match", matchBtn.getToggleState());
     props->setValue ("autoEq", autoEqBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
@@ -619,10 +656,27 @@ void MainComponent::newQuestion()
     const int k = corrCount();
     auto idx = pickSpread ((int) fs.size(), k, mt);
     taskMoves.clear();
+    const int tm = typeMode();
+    // shelves: low shelf only in the lower part (<= 500 Hz or lower third), high shelf in the upper part (>= 2 kHz or upper third)
+    auto lowOk  = [&] (size_t i) { return fs[i] <= 500.0f || i < fs.size() / 3; };
+    auto highOk = [&] (size_t i) { return fs[i] >= 2000.0f || i >= fs.size() - fs.size() / 3; };
+    bool usedLS = false, usedHS = false;
     for (int i : idx)
     {
         const float sign = dirMode == 2 ? -1.0f : dirMode == 3 ? ((mt() & 1) ? 1.0f : -1.0f) : 1.0f;
-        taskMoves.push_back ({ fs[(size_t) i], sign * currentGain(), currentQ() });
+        int ty = Bell;
+        const size_t ui = (size_t) i;
+        if (tm >= 2)
+        {
+            std::vector<int> opts;
+            if (tm == 3) opts.push_back (Bell);
+            if (lowOk (ui) && ! usedLS) opts.push_back (LowShelf);
+            if (highOk (ui) && ! usedHS) opts.push_back (HighShelf);
+            if (opts.empty()) opts.push_back (Bell);
+            ty = opts[(size_t) (mt() % opts.size())];
+            usedLS |= ty == LowShelf; usedHS |= ty == HighShelf;
+        }
+        taskMoves.push_back ({ fs[ui], sign * currentGain(), currentQ(), ty });
     }
     engine.setTask (taskMoves);
     engine.setAnswer ({});
@@ -630,11 +684,27 @@ void MainComponent::newQuestion()
     board.clear();
     board.dirMode = dirMode;
     board.maxSel = k;
+    const bool shelves = tm >= 2;
+    for (auto* b : { &toolBell, &toolLS, &toolHS }) b->setVisible (shelves);
+    toolLbl.setVisible (shelves);
+    toolBell.setVisible (tm == 3);
+    if (tm == 1) setTool (Bell);
+    else if (tm == 2 && board.tool == Bell) setTool (LowShelf);
+    else setTool (board.tool);
+    resized();
     ++qCount;
     result.setText ({}, juce::dontSendNotification);
     view.setCurves (false, {}, false, {});
     setListen (autoEqBtn.getToggleState() ? Listen::Task : (listenState == Listen::Answer ? Listen::Task : listenState));
     updateUi();
+}
+
+void MainComponent::setTool (int t)
+{
+    board.tool = t;
+    toolBell.setToggleState (t == Bell, juce::dontSendNotification);
+    toolLS.setToggleState (t == LowShelf, juce::dontSendNotification);
+    toolHS.setToggleState (t == HighShelf, juce::dontSendNotification);
 }
 
 void MainComponent::setListen (Listen l)
@@ -652,7 +722,7 @@ void MainComponent::checkAnswer()
     if (checked || board.selectedCount() != corrCount()) return;
     std::vector<EqMove> ans;
     for (size_t i = 0; i < board.freqs.size(); ++i)
-        if (board.sel[i] != 0) ans.push_back ({ board.freqs[i], board.sel[i] * currentGain(), currentQ() });
+        if (board.sel[i] != 0) ans.push_back ({ board.freqs[i], board.sel[i] * currentGain(), currentQ(), board.selType[i] });
     engine.setAnswer (ans);
 
     std::vector<int> per;
@@ -665,7 +735,7 @@ void MainComponent::checkAnswer()
     for (size_t m = 0; m < taskMoves.size(); ++m)
     {
         for (size_t i = 0; i < board.freqs.size(); ++i)
-            if (board.freqs[i] == taskMoves[m].freq) { board.truth[i] = taskMoves[m].gainDb > 0 ? 1 : -1; board.pts[i] = per[m]; }
+            if (board.freqs[i] == taskMoves[m].freq) { board.truth[i] = taskMoves[m].gainDb > 0 ? 1 : -1; board.truthType[i] = taskMoves[m].type; board.pts[i] = per[m]; }
         auto& pf = perFreq[(int) std::round (taskMoves[m].freq * 10)];
         pf.first++;
         if (per[m] == 100) pf.second++; else allExact = false;
@@ -676,7 +746,7 @@ void MainComponent::checkAnswer()
 
     juce::String corr;
     for (auto& m : taskMoves)
-        corr << (corr.isEmpty() ? "" : ",  ") << hzName (m.freq) << " " << (m.gainDb > 0 ? "+" : T ("−")) << juce::String ((int) std::abs (m.gainDb));
+        corr << (corr.isEmpty() ? "" : ",  ") << (m.type == LowShelf ? "LS " : m.type == HighShelf ? "HS " : "") << hzName (m.freq) << " " << (m.gainDb > 0 ? "+" : T ("−")) << juce::String ((int) std::abs (m.gainDb));
     if (allExact)
     {
         result.setColour (juce::Label::textColourId, col::good);
@@ -729,6 +799,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& kp)
     if (ch == 'm') { setListen (Listen::Answer); return true; }
     if (ch == 'c') { setListen (Listen::Clean); return true; }
     if (ch == 'e') { setListen (Listen::Task); return true; }
+    if (typeMode() >= 2)
+    {
+        if (ch == 'b' && typeMode() == 3) { setTool (Bell); return true; }
+        if (ch == 'l') { setTool (LowShelf); return true; }
+        if (ch == 'h') { setTool (HighShelf); return true; }
+    }
     return false;
 }
 
@@ -809,7 +885,7 @@ void MainComponent::resized()
         l.setBounds (side.removeFromTop (20));
         c.setBounds (side.removeFromTop (30));
     };
-    row (bandsLbl, bandsBox); row (corrLbl, corrBox); row (gainLbl, gainBox); row (dirLbl, dirBox); row (qLbl, qBox);
+    row (bandsLbl, bandsBox); row (corrLbl, corrBox); row (typeLbl, typeBox); row (gainLbl, gainBox); row (dirLbl, dirBox); row (qLbl, qBox);
     side.removeFromTop (12);
     matchBtn.setBounds (side.removeFromTop (28));
     autoEqBtn.setBounds (side.removeFromTop (28));
@@ -831,6 +907,15 @@ void MainComponent::resized()
     qrow.removeFromRight (10);
     checkBtn.setBounds (qrow.removeFromRight (150));
     question.setBounds (qrow);
+    if (toolLS.isVisible())
+    {
+    m.removeFromTop (6);
+    auto trow = m.removeFromTop (30);
+    toolLbl.setBounds (trow.removeFromLeft (150));
+    toolBell.setBounds (trow.removeFromLeft (110)); trow.removeFromLeft (6);
+    toolLS.setBounds (trow.removeFromLeft (120)); trow.removeFromLeft (6);
+    toolHS.setBounds (trow.removeFromLeft (120));
+    }
     m.removeFromTop (8);
     board.setBounds (m.removeFromTop (juce::jlimit (130, 200, m.getHeight() / 2 - 20)));
     m.removeFromTop (6);
