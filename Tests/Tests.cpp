@@ -138,6 +138,9 @@ int main (int argc, char** argv)
         m2.setLevel (19);
         m2.board.toggle (5, 1);
         snap (m2, "/tmp/ket31.png");
+        m2.showPage (MainComponent::PageExercise); snap (m2, "/tmp/ket_cw.png");
+        m2.showPage (MainComponent::PagePlayer); snap (m2, "/tmp/ket_pl.png");
+        mc.showPage (MainComponent::PageStats); snap (mc, "/tmp/ket_st.png");
     }
 
     // 7. app icon + logo preview

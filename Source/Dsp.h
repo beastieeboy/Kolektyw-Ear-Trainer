@@ -331,7 +331,7 @@ inline int scoreAnswer (float correctF, float correctGain, float answerF, float 
     return (int) std::lround ((f1 * f1 + std::pow (g2, 1.5) + q3 + t3) / 4.0 * 100.0);
 }
 // Multi-point score: each correct move is matched with the closest unused answer (greedy by distance).
-inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqMove>& ans, std::vector<int>* perMove = nullptr)
+inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqMove>& ans, std::vector<int>* perMove = nullptr, std::vector<int>* pairOut = nullptr)
 {
     if (correct.empty()) return 0;
     struct P { double d; int c, a; };
@@ -342,14 +342,17 @@ inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqM
     std::sort (ps.begin(), ps.end(), [] (auto& x, auto& y) { return x.d < y.d; });
     std::vector<int> pts (correct.size(), 0);
     std::vector<bool> usedC (correct.size()), usedA (ans.size());
+    std::vector<int> pair (correct.size(), -1);
     for (auto& p : ps)
         if (! usedC[(size_t) p.c] && ! usedA[(size_t) p.a])
         {
             usedC[(size_t) p.c] = usedA[(size_t) p.a] = true;
+            pair[(size_t) p.c] = p.a;
             pts[(size_t) p.c] = scoreAnswer (correct[(size_t) p.c].freq, correct[(size_t) p.c].gainDb, ans[(size_t) p.a].freq, ans[(size_t) p.a].gainDb, correct[(size_t) p.c].type, ans[(size_t) p.a].type);
         }
     int sum = 0; for (int x : pts) sum += x;
     if (perMove) *perMove = pts;
+    if (pairOut) *pairOut = pair;
     return sum / (int) correct.size();
 }
 } // namespace sl

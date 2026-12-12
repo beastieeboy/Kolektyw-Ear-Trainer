@@ -6,22 +6,30 @@ namespace sl
 {
 namespace col
 {
-    const juce::Colour bg      { 0xff0a0c10 };
-    const juce::Colour panel   { 0xff11141b };
-    const juce::Colour panel2  { 0xff171b24 };
-    const juce::Colour tile    { 0xff141821 };
-    const juce::Colour edge    { 0xff252b37 };
-    const juce::Colour grid    { 0xff1a1f29 };
-    const juce::Colour gridStrong { 0xff2a313e };
-    const juce::Colour text    { 0xffdfe4ec };
-    const juce::Colour muted   { 0xff7a8597 };
-    const juce::Colour dim     { 0xff4a5262 };
-    const juce::Colour clean   { 0xff3ee0a1 };   // clean signal: Kolektyw "live" green
-    const juce::Colour task    { 0xffe9c54b };   // EQ task: gold
-    const juce::Colour answer  { 0xff5b8def };   // my answer: blue
-    const juce::Colour red     { 0xffff3b30 };   // logo dot
-    const juce::Colour good    { 0xff3ee0a1 };
-    const juce::Colour bad     { 0xffff5a52 };
+    // sidebar (dark graphite, Kolektyw)
+    const juce::Colour side      { 0xff171a21 };
+    const juce::Colour side2     { 0xff21252e };
+    const juce::Colour sideEdge  { 0xff2c313c };
+    const juce::Colour sideText  { 0xffd8dde6 };
+    const juce::Colour sideMuted { 0xff7f8898 };
+    // main area (light)
+    const juce::Colour bg      { 0xffeceef2 };
+    const juce::Colour card    { 0xffffffff };
+    const juce::Colour card2   { 0xfff4f5f8 };
+    const juce::Colour edge    { 0xffd9dde4 };
+    const juce::Colour grid    { 0xffe7eaef };
+    const juce::Colour gridStrong { 0xffc5cbd5 };
+    const juce::Colour text    { 0xff1d222b };
+    const juce::Colour muted   { 0xff79818f };
+    const juce::Colour dim     { 0xffb4bac4 };
+    const juce::Colour ink     { 0xff262b35 };   // selected toggles
+    const juce::Colour clean   { 0xff17a56c };   // clean signal: green
+    const juce::Colour task    { 0xffec8a2b };   // EQ task / solution: orange
+    const juce::Colour answer  { 0xff3b7ddd };   // my answer: blue
+    const juce::Colour red     { 0xffff3b30 };   // Kolektyw dot, primary action
+    const juce::Colour gold    { 0xffe9c54b };   // product line on dark
+    const juce::Colour good    { 0xff17a56c };
+    const juce::Colour bad     { 0xffe5484d };
 }
 
 // Soft glow stroke in the Kolektyw style (wide translucent layers + bright core).
@@ -63,7 +71,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
-        auto top = r.removeFromTop (r.getHeight() * 0.64f);
+        auto top = r.removeFromTop (r.getHeight() * 0.42f);
         if (logo != nullptr)
         {
             const float h = juce::jmin (top.getHeight(), top.getWidth() * 84.0f / 612.0f);
@@ -73,12 +81,13 @@ public:
             const float sx = w / 612.0f, sy = h / 84.0f;
             glowDot (g, { area.getX() + 255.6f * sx, area.getY() + 38.2f * sy }, 9.6f * sx, 0.55f + 0.45f * pulse);
         }
-        g.setColour (col::task);
-        g.setFont (juce::FontOptions (r.getHeight() * 0.78f, juce::Font::bold).withKerningFactor (0.32f));
-        g.drawText ("EAR TRAINER", r.translated (2.0f, 1.0f), juce::Justification::centredLeft);
-        g.setColour (col::muted);
-        g.setFont (juce::FontOptions (r.getHeight() * 0.62f, juce::Font::bold));
-        g.drawText ("v" + juce::String (KET_VERSION), r.translated (0.0f, 1.0f), juce::Justification::centredRight);
+        auto name = r.removeFromTop (r.getHeight() * 0.58f);
+        g.setColour (col::gold);
+        g.setFont (juce::FontOptions (name.getHeight() * 0.72f, juce::Font::bold).withKerningFactor (0.30f));
+        g.drawText ("EAR TRAINER", name.translated (1.0f, 0.0f), juce::Justification::centredLeft);
+        g.setColour (col::sideMuted);
+        g.setFont (juce::FontOptions (r.getHeight() * 0.80f, juce::Font::bold).withKerningFactor (0.08f));
+        g.drawText ("v" + juce::String (KET_VERSION), r.translated (1.0f, 0.0f), juce::Justification::centredLeft);
     }
 
     // App icon: graphite tile, ((●)) mark and a gold EQ bell.
@@ -88,7 +97,7 @@ public:
         auto bg = b.reduced (9 * u);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1c212b), bg.getX(), bg.getY(), juce::Colour (0xff07090c), bg.getRight(), bg.getBottom(), false));
         g.fillRoundedRectangle (bg, 18 * u);
-        g.setColour (col::edge.brighter (0.3f));
+        g.setColour (col::sideEdge.brighter (0.3f));
         g.drawRoundedRectangle (bg, 18 * u, 0.8f * u);
 
         const float cx = bg.getCentreX(), cy = bg.getY() + bg.getHeight() * 0.40f;
@@ -112,7 +121,7 @@ public:
             const float x = x0 + t * (x1 - x0), y = base - h * std::exp (-d * d);
             if (i == 0) bell.startNewSubPath (x, y); else bell.lineTo (x, y);
         }
-        glowStroke (g, bell, col::task, 2.4f * u, 1.2f);
+        glowStroke (g, bell, col::gold, 2.4f * u, 1.2f);
     }
 
 private:
