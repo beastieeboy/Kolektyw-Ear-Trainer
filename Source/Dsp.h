@@ -159,7 +159,7 @@ public:
         appliedTask = appliedAnswer = -1;
         fadeStep = (float) (1.0 / (0.015 * fs)); // 15 ms crossfade
         rmsCoef = (float) std::exp (-1.0 / (1.5 * fs));
-        gainSmooth = (float) std::exp (-1.0 / (0.3 * fs));
+        gainSmooth = (float) std::exp (-1.0 / (0.01 * fs));
     }
 
     void process (const float* const* in, int numIn, float* const* out, int numOut, int n)
@@ -198,12 +198,10 @@ public:
                 inPk = std::fmax (inPk, std::fabs (c));
                 outPk = std::fmax (outPk, std::fabs (o));
             }
-            for (int k = 0; k < 3; ++k) rms[k] = rmsCoef * rms[k] + (1.0f - rmsCoef) * ms[k] * 0.5f;
+            (void) ms;
             for (int k = 1; k < 3; ++k)
             {
-                float want = 1.0f;
-                if (match && rms[k] > 1e-9f && rms[0] > 1e-9f)
-                    want = std::fmin (4.0f, std::fmax (0.25f, std::sqrt (rms[0] / rms[k])));
+                const float want = match ? staticComp[k] : 1.0f;
                 gComp[k] = gainSmooth * gComp[k] + (1.0f - gainSmooth) * want;
             }
         }
@@ -222,9 +220,21 @@ private:
         if (tv == appliedTask && av == appliedAnswer) return;
         std::unique_lock<std::mutex> l (mx, std::try_to_lock);
         if (! l.owns_lock()) return;
-        if (tv != appliedTask)   { task.set (fs, pendingTask);     appliedTask = tv; }
-        if (av != appliedAnswer) { answer.set (fs, pendingAnswer); appliedAnswer = av; }
+        if (tv != appliedTask)   { task.set (fs, pendingTask);     appliedTask = tv;   staticComp[1] = loudnessComp (task); }
+        if (av != appliedAnswer) { answer.set (fs, pendingAnswer); appliedAnswer = av; staticComp[2] = loudnessComp (answer); }
     }
+
+    // Static loudness compensation: inverse of the filter's average power gain over
+    // 63 Hz..12.5 kHz with equal weight per third octave (≈ pink / music spectrum).
+    float loudnessComp (const Cascade& c) const
+    {
+        double sum = 0; int n = 0;
+        for (double f = 63.0; f <= 12600.0; f *= std::pow (2.0, 1.0 / 6.0), ++n)
+            sum += std::pow (10.0, c.magnitudeDb (fs, f) / 10.0);
+        const double p = n > 0 ? sum / n : 1.0;
+        return (float) (1.0 / std::sqrt (std::max (1e-6, p)));
+    }
+    float staticComp[3] { 1.0f, 1.0f, 1.0f };
 
     double fs = 48000.0;
     Cascade task, answer;
@@ -262,13 +272,13 @@ inline std::vector<float> iso31()
 }
 
 // N candidate bands taken from the third-octave grid, spread as far apart as possible.
-// N < 31: evenly over 31.5 Hz .. 16 kHz (27 thirds); N >= 31: all 31 bands.
+// N < 31: evenly over 80 Hz .. 16 kHz (24 thirds); N >= 31: all 31 bands.
 inline std::vector<float> spreadBands (int n)
 {
     auto all = iso31();
     if (n >= 31) return all;
     n = std::max (1, n);
-    const int lo = 2, hi = 29; // 31.5 Hz .. 16 kHz
+    const int lo = 6, hi = 29; // 80 Hz .. 16 kHz
     std::vector<float> v;
     for (int i = 0; i < n; ++i)
     {

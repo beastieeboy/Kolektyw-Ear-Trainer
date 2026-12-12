@@ -64,8 +64,9 @@ int main (int argc, char** argv)
     // 4. loudness match brings task close to clean
     {
         Engine m; m.prepare (48000); m.outGainDb = 0; m.loudnessMatch = true; m.setTask ({ { 1000, 12, 1.4f } });
-        std::vector<float> a, b; runSine (m, 1000, 0, a, 2); runSine (m, 1000, 1, b, 8);
-        CHECK (std::abs (rmsDb (b, 48000 * 6) - rmsDb (a, 48000)) < 0.5, "loudness match diff %.2f dB", rmsDb (b, 48000 * 6) - rmsDb (a, 48000));
+        std::vector<float> a, b; runSine (m, 8000, 0, a, 2); runSine (m, 8000, 1, b, 2);
+        const double comp = rmsDb (b, 48000) - rmsDb (a, 48000);
+        CHECK (comp < -0.5 && comp > -4.0, "static loudness comp far from band %.2f dB (small, steady)", comp);
     }
 
     // 5. scoring
@@ -81,7 +82,7 @@ int main (int argc, char** argv)
     {
         CHECK (spreadBands (3).size() == 3 && spreadBands (20).size() == 20 && spreadBands (31).size() == 31, "band counts 3/20/31");
         auto b5 = spreadBands (5);
-        CHECK (b5.front() == 31.5f && b5.back() == 16000.0f, "5 bands span 31.5 Hz .. 16 kHz (%g .. %g)", b5.front(), b5.back());
+        CHECK (b5.front() == 80.0f && b5.back() == 16000.0f, "5 bands span 80 Hz .. 16 kHz (%g .. %g)", b5.front(), b5.back());
         std::mt19937 r (1);
         bool okSpread = true;
         for (int t = 0; t < 200; ++t) { auto p = pickSpread (12, 3, r); for (size_t i = 1; i < p.size(); ++i) if (p[i] - p[i-1] < 3) okSpread = false; }

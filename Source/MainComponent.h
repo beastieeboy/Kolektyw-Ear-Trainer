@@ -17,6 +17,7 @@ class Look : public juce::LookAndFeel_V4
 public:
     Look();
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
@@ -67,6 +68,16 @@ private:
     int hitIndex (juce::Point<float> p) const;
     juce::Rectangle<float> tileBounds (int i) const;
     int hover = -1, hoverDir = 0;
+};
+
+class ResultView : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    bool shown = false;
+    juce::String taskTxt, ansTxt, note;
+    int pts = 0;
+    bool perfect = false;
 };
 
 class StatsView : public juce::Component
@@ -122,6 +133,7 @@ private:
     float currentGain() const;
     float currentQ() const;
     void saveSettings();
+    void pickDefaultDevices();
 
     juce::AudioDeviceManager deviceManager;
     std::unique_ptr<juce::PropertiesFile> props;
@@ -148,6 +160,7 @@ private:
 
     juce::TextButton cleanBtn, taskBtn, answerBtn;
     juce::Label hint, question, result;
+    ResultView resultView;
     juce::TextButton checkBtn, nextBtn;
     ResponseView view;
 
