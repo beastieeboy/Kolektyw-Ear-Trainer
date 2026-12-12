@@ -3,6 +3,10 @@
 #include <atomic>
 #include <array>
 #include <cstdint>
+#include <vector>
+#include <mutex>
+#include <algorithm>
+#include <random>
 
 namespace sl
 {
@@ -76,6 +80,23 @@ struct EqMove
     float freq = 1000.0f, gainDb = 0.0f, q = 1.4f;
 };
 
+// A cascade of peaking filters (one EQ "picture": up to 31 moves)
+struct Cascade
+{
+    static constexpr int maxBands = 31;
+    Biquad b[maxBands];
+    int n = 0;
+    void set (double fs, const std::vector<EqMove>& moves)
+    {
+        n = 0;
+        for (auto& m : moves)
+            if (n < maxBands && m.gainDb != 0.0f) b[n++].setPeak (fs, m.freq, m.q, m.gainDb);
+    }
+    inline float process (int ch, float x) { for (int i = 0; i < n; ++i) x = b[i].process (ch, x); return x; }
+    void reset() { for (auto& f : b) f.reset(); }
+    double magnitudeDb (double fs, double f) const { double s = 0; for (int i = 0; i < n; ++i) s += b[i].magnitudeDb (fs, f); return s; }
+};
+
 enum class Listen : int { Clean = 0, Task = 1, Answer = 2 };
 enum class Source : int { Input = 0, Pink = 1 };
 
@@ -89,8 +110,8 @@ public:
     std::atomic<bool> loudnessMatch { true };
     std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f };
 
-    void setTask (EqMove m)   { pendingTask = m;   taskVersion.fetch_add (1); }
-    void setAnswer (EqMove m) { pendingAnswer = m; answerVersion.fetch_add (1); }
+    void setTask (const std::vector<EqMove>& m)   { std::lock_guard<std::mutex> l (mx); pendingTask = m;   taskVersion.fetch_add (1); }
+    void setAnswer (const std::vector<EqMove>& m) { std::lock_guard<std::mutex> l (mx); pendingAnswer = m; answerVersion.fetch_add (1); }
 
     void prepare (double sampleRate)
     {
@@ -98,8 +119,7 @@ public:
         task.reset(); answer.reset();
         appliedTask = appliedAnswer = -1;
         fadeStep = (float) (1.0 / (0.015 * fs)); // 15 ms crossfade
-        const double rmsTime = 1.5;
-        rmsCoef = (float) std::exp (-1.0 / (rmsTime * fs));
+        rmsCoef = (float) std::exp (-1.0 / (1.5 * fs));
         gainSmooth = (float) std::exp (-1.0 / (0.3 * fs));
     }
 
@@ -115,25 +135,18 @@ public:
         for (int i = 0; i < n; ++i)
         {
             float x[2];
-            if (pink)
-            {
-                const float p = noise.next() * 0.5f;
-                x[0] = x[1] = p;
-            }
+            if (pink) { const float p = noise.next() * 0.5f; x[0] = x[1] = p; }
             else
             {
                 x[0] = numIn > 0 && in[0] ? in[0][i] : 0.0f;
                 x[1] = numIn > 1 && in[1] ? in[1][i] : x[0];
             }
-
-            // move crossfade weights toward target
             for (int k = 0; k < 3; ++k)
             {
                 const float t = (k == target) ? 1.0f : 0.0f;
                 if (w[k] < t) w[k] = std::fmin (t, w[k] + fadeStep);
                 else if (w[k] > t) w[k] = std::fmax (t, w[k] - fadeStep);
             }
-
             float ms[3] = { 0, 0, 0 };
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -141,15 +154,12 @@ public:
                 const float t = task.process (ch, c);
                 const float a = answer.process (ch, c);
                 ms[0] += c * c; ms[1] += t * t; ms[2] += a * a;
-                const float y = w[0] * c + w[1] * t * gComp[1] + w[2] * a * gComp[2];
-                const float o = y * outG;
+                const float o = (w[0] * c + w[1] * t * gComp[1] + w[2] * a * gComp[2]) * outG;
                 if (ch < numOut && out[ch]) out[ch][i] = o;
                 inPk = std::fmax (inPk, std::fabs (c));
                 outPk = std::fmax (outPk, std::fabs (o));
             }
-            for (int k = 0; k < 3; ++k)
-                rms[k] = rmsCoef * rms[k] + (1.0f - rmsCoef) * ms[k] * 0.5f;
-
+            for (int k = 0; k < 3; ++k) rms[k] = rmsCoef * rms[k] + (1.0f - rmsCoef) * ms[k] * 0.5f;
             for (int k = 1; k < 3; ++k)
             {
                 float want = 1.0f;
@@ -160,37 +170,28 @@ public:
         }
         for (int ch = 2; ch < numOut; ++ch)
             if (out[ch]) for (int i = 0; i < n; ++i) out[ch][i] = 0.0f;
-
         inLevel.store (std::fmax (inPk, inLevel.load() * 0.8f));
         outLevel.store (std::fmax (outPk, outLevel.load() * 0.8f));
     }
 
     double sampleRate() const { return fs; }
-    float compensationDb (int k) const { return 20.0f * std::log10 (gComp[k]); }
 
 private:
     void updateCoefs()
     {
-        const int tv = taskVersion.load();
-        if (tv != appliedTask)
-        {
-            const EqMove m = pendingTask;
-            if (m.gainDb == 0.0f) task.setBypass(); else task.setPeak (fs, m.freq, m.q, m.gainDb);
-            appliedTask = tv;
-        }
-        const int av = answerVersion.load();
-        if (av != appliedAnswer)
-        {
-            const EqMove m = pendingAnswer;
-            if (m.gainDb == 0.0f) answer.setBypass(); else answer.setPeak (fs, m.freq, m.q, m.gainDb);
-            appliedAnswer = av;
-        }
+        const int tv = taskVersion.load(), av = answerVersion.load();
+        if (tv == appliedTask && av == appliedAnswer) return;
+        std::unique_lock<std::mutex> l (mx, std::try_to_lock);
+        if (! l.owns_lock()) return;
+        if (tv != appliedTask)   { task.set (fs, pendingTask);     appliedTask = tv; }
+        if (av != appliedAnswer) { answer.set (fs, pendingAnswer); appliedAnswer = av; }
     }
 
     double fs = 48000.0;
-    Biquad task, answer;
+    Cascade task, answer;
     PinkNoise noise;
-    EqMove pendingTask, pendingAnswer; // written from UI thread before version bump (benign: small POD)
+    std::mutex mx;
+    std::vector<EqMove> pendingTask, pendingAnswer;
     std::atomic<int> taskVersion { 0 }, answerVersion { 0 };
     int appliedTask = -1, appliedAnswer = -1;
     float w[3] { 1.0f, 0.0f, 0.0f };
@@ -214,6 +215,50 @@ inline const float* isoOctaves (int& count)
     count = 10; return f;
 }
 
+// All 31 ISO third-octave centres 20 Hz .. 20 kHz
+inline std::vector<float> iso31()
+{
+    return { 20, 25, 31.5f, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
+             1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000 };
+}
+
+// N candidate bands taken from the third-octave grid, spread as far apart as possible.
+// N < 31: evenly over 31.5 Hz .. 16 kHz (27 thirds); N >= 31: all 31 bands.
+inline std::vector<float> spreadBands (int n)
+{
+    auto all = iso31();
+    if (n >= 31) return all;
+    n = std::max (1, n);
+    const int lo = 2, hi = 29; // 31.5 Hz .. 16 kHz
+    std::vector<float> v;
+    for (int i = 0; i < n; ++i)
+    {
+        const int idx = n == 1 ? (lo + hi) / 2 : lo + (int) std::lround (i * (hi - lo) / (double) (n - 1));
+        if (v.empty() || v.back() != all[(size_t) idx]) v.push_back (all[(size_t) idx]);
+    }
+    return v;
+}
+
+// Pick k distinct indices out of n, preferring sets where no two are neighbours.
+template <typename Rng>
+inline std::vector<int> pickSpread (int n, int k, Rng& rng)
+{
+    k = std::min (k, n);
+    std::vector<int> best; int bestGap = -1;
+    std::vector<int> idx (n); for (int i = 0; i < n; ++i) idx[i] = i;
+    for (int t = 0; t < 300; ++t)
+    {
+        std::shuffle (idx.begin(), idx.end(), rng);
+        std::vector<int> s (idx.begin(), idx.begin() + k);
+        std::sort (s.begin(), s.end());
+        int gap = 1000;
+        for (size_t i = 1; i < s.size(); ++i) gap = std::min (gap, s[i] - s[i - 1]);
+        if (gap > bestGap) { bestGap = gap; best = s; }
+        if (gap >= 3 || (gap >= 2 && t > 100)) break;
+    }
+    return best;
+}
+
 // Points for one answer: frequency distance in octaves + direction.
 inline int scoreAnswer (float correctF, float correctGain, float answerF, float answerGain)
 {
@@ -226,5 +271,27 @@ inline int scoreAnswer (float correctF, float correctGain, float answerF, float 
     const bool dirOk = (correctGain > 0) == (answerGain > 0);
     if (! dirOk) pts /= 2;
     return pts;
+}
+// Multi-point score: each correct move is matched with the closest unused answer (greedy by distance).
+inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqMove>& ans, std::vector<int>* perMove = nullptr)
+{
+    if (correct.empty()) return 0;
+    struct P { double d; int c, a; };
+    std::vector<P> ps;
+    for (int c = 0; c < (int) correct.size(); ++c)
+        for (int a = 0; a < (int) ans.size(); ++a)
+            ps.push_back ({ std::fabs (std::log2 (ans[(size_t) a].freq / correct[(size_t) c].freq)) + ((ans[(size_t) a].gainDb > 0) != (correct[(size_t) c].gainDb > 0) ? 0.01 : 0.0), c, a });
+    std::sort (ps.begin(), ps.end(), [] (auto& x, auto& y) { return x.d < y.d; });
+    std::vector<int> pts (correct.size(), 0);
+    std::vector<bool> usedC (correct.size()), usedA (ans.size());
+    for (auto& p : ps)
+        if (! usedC[(size_t) p.c] && ! usedA[(size_t) p.a])
+        {
+            usedC[(size_t) p.c] = usedA[(size_t) p.a] = true;
+            pts[(size_t) p.c] = scoreAnswer (correct[(size_t) p.c].freq, correct[(size_t) p.c].gainDb, ans[(size_t) p.a].freq, ans[(size_t) p.a].gainDb);
+        }
+    int sum = 0; for (int x : pts) sum += x;
+    if (perMove) *perMove = pts;
+    return sum / (int) correct.size();
 }
 } // namespace sl

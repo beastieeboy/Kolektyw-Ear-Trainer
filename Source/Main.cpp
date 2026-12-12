@@ -4,7 +4,7 @@ class EarTrainerApp : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "Kolektyw Ear Trainer"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationVersion() override { return "0.2.0"; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise (const juce::String&) override { window = std::make_unique<Window>(); }
@@ -19,7 +19,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new sl::MainComponent (true), true);
             setResizable (true, true);
-            setResizeLimits (980, 640, 3000, 2000);
+            setResizeLimits (1100, 700, 3000, 2000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
             getContentComponent()->grabKeyboardFocus();

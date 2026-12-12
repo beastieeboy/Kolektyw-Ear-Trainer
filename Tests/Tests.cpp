@@ -41,7 +41,7 @@ int main (int argc, char** argv)
 
     // 2. engine: clean null, task gain measured, no loudness match
     Engine e; e.prepare (48000); e.outGainDb = 0; e.loudnessMatch = false; e.source = 0;
-    e.setTask ({ 1000, 12, 1.4f });
+    e.setTask ({ { 1000, 12, 1.4f } });
     std::vector<float> c, t;
     runSine (e, 1000, 0, c);
     runSine (e, 1000, 1, t);
@@ -63,7 +63,7 @@ int main (int argc, char** argv)
 
     // 4. loudness match brings task close to clean
     {
-        Engine m; m.prepare (48000); m.outGainDb = 0; m.loudnessMatch = true; m.setTask ({ 1000, 12, 1.4f });
+        Engine m; m.prepare (48000); m.outGainDb = 0; m.loudnessMatch = true; m.setTask ({ { 1000, 12, 1.4f } });
         std::vector<float> a, b; runSine (m, 1000, 0, a, 2); runSine (m, 1000, 1, b, 8);
         CHECK (std::abs (rmsDb (b, 48000 * 6) - rmsDb (a, 48000)) < 0.5, "loudness match diff %.2f dB", rmsDb (b, 48000 * 6) - rmsDb (a, 48000));
     }
@@ -75,25 +75,61 @@ int main (int argc, char** argv)
     CHECK (scoreAnswer (1000, 6, 4000, 6) == 0, "2 oct = 0");
     CHECK (scoreAnswer (1000, 6, 1000, -6) == 50, "wrong dir = 50");
 
-    // 6. UI snapshot
+    // 6. bands, spread, multi scoring
     {
-        MainComponent mc (false);
-        mc.setSize (1100, 700);
-        mc.selectFreq (3);
-        mc.checkAnswer();
-        mc.setListen (Listen::Task);
+        CHECK (spreadBands (3).size() == 3 && spreadBands (20).size() == 20 && spreadBands (31).size() == 31, "band counts 3/20/31");
+        auto b5 = spreadBands (5);
+        CHECK (b5.front() == 31.5f && b5.back() == 16000.0f, "5 bands span 31.5 Hz .. 16 kHz (%g .. %g)", b5.front(), b5.back());
+        std::mt19937 r (1);
+        bool okSpread = true;
+        for (int t = 0; t < 200; ++t) { auto p = pickSpread (12, 3, r); for (size_t i = 1; i < p.size(); ++i) if (p[i] - p[i-1] < 3) okSpread = false; }
+        CHECK (okSpread, "3 of 12 bands always >= 3 tiles apart");
+        bool noAdj = true;
+        for (int t = 0; t < 200; ++t) { auto p = pickSpread (6, 3, r); for (size_t i = 1; i < p.size(); ++i) if (p[i] - p[i-1] < 2) noAdj = false; }
+        CHECK (noAdj, "3 of 6 bands never neighbours");
+        std::vector<EqMove> c { { 100, 6, 1 }, { 1000, -6, 1 } };
+        CHECK (scoreMulti (c, { { 1000, -6, 1 }, { 100, 6, 1 } }) == 100, "multi exact (order-free) = 100");
+        CHECK (scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }) == 60, "multi one exact, one 1 oct off = 60");
+        // two-band task through engine
+        Engine e2; e2.prepare (48000); e2.loudnessMatch = false; e2.outGainDb = 0;
+        e2.setTask ({ { 250, 12, 1.4f }, { 4000, -12, 1.4f } });
+        std::vector<float> a1, b1, a2, b2;
+        runSine (e2, 250, 0, a1); runSine (e2, 250, 1, b1); runSine (e2, 4000, 0, a2); runSine (e2, 4000, 1, b2);
+        CHECK (std::abs (rmsDb (b1, 48000) - rmsDb (a1, 48000) - 12) < 0.2, "2-point task: 250 Hz %+.2f dB", rmsDb (b1, 48000) - rmsDb (a1, 48000));
+        CHECK (std::abs (rmsDb (b2, 48000) - rmsDb (a2, 48000) + 12) < 0.2, "2-point task: 4 kHz %+.2f dB", rmsDb (b2, 48000) - rmsDb (a2, 48000));
+    }
+
+    // 7. UI snapshots
+    auto snap = [] (MainComponent& mc, const char* path)
+    {
         auto img = mc.createComponentSnapshot (mc.getLocalBounds());
-        juce::File out (argc > 1 ? argv[1] : "/tmp/sluch.png");
-        out.deleteFile();
+        juce::File out (path); out.deleteFile();
         juce::FileOutputStream fos (out);
         juce::PNGImageFormat().writeImageToStream (img, fos);
-        std::printf ("snapshot -> %s\n", out.getFullPathName().toRawUTF8());
+        std::printf ("snapshot -> %s\n", path);
+    };
+    {
+        MainComponent mc (false);
+        mc.setLevel (3);
+        mc.setListen (Listen::Task);
+        // answer: one right, others wrong
+        const auto& f = mc.board.freqs;
+        int picked = 0;
+        for (auto& m : mc.taskMoves) for (size_t i = 0; i < f.size() && picked < 1; ++i) if (f[i] == m.freq) { mc.board.toggle ((int) i, m.gainDb > 0 ? 1 : -1); ++picked; }
+        for (size_t i = 0; i < f.size() && mc.board.selectedCount() < 3; ++i) if (mc.board.sel[i] == 0) mc.board.toggle ((int) i, 1);
+        mc.checkAnswer();
+        snap (mc, argc > 1 ? argv[1] : "/tmp/ket.png");
+        MainComponent m2 (false);
+        m2.setLevel (19);
+        m2.board.toggle (5, 1);
+        snap (m2, "/tmp/ket31.png");
     }
+
     // 7. app icon + logo preview
     if (argc > 2)
     {
         juce::Image icon (juce::Image::ARGB, 1024, 1024, true);
-        { juce::Graphics g (icon); drawLogoMark (g, { 0, 0, 1024, 1024 }, true); }
+        { juce::Graphics g (icon); LogoComponent::drawIcon (g, { 0, 0, 1024, 1024 }); }
         juce::File f (argv[2]); f.deleteFile(); juce::FileOutputStream fo (f);
         juce::PNGImageFormat().writeImageToStream (icon, fo);
         std::printf ("icon -> %s\n", argv[2]);

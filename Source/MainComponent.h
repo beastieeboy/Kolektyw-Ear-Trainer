@@ -2,45 +2,76 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <map>
+#include <functional>
 #include "Dsp.h"
 #include "Logo.h"
 
 namespace sl
 {
 inline juce::String T (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
-
-namespace col
-{
-    const juce::Colour bg      { 0xff0f141b };
-    const juce::Colour panel   { 0xff17202b };
-    const juce::Colour panel2  { 0xff1f2a37 };
-    const juce::Colour text    { 0xffe6edf3 };
-    const juce::Colour dim     { 0xff8b9bb0 };
-    const juce::Colour clean   { 0xff2ec4b6 };
-    const juce::Colour task    { 0xffff9f43 };
-    const juce::Colour answer  { 0xffa78bfa };
-    const juce::Colour good    { 0xff4ade80 };
-    const juce::Colour bad     { 0xfff87171 };
-}
+juce::String freqName (float f);
+juce::String hzName (float f);
 
 class Look : public juce::LookAndFeel_V4
 {
 public:
     Look();
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
+    void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
     juce::Font getTextButtonFont (juce::TextButton&, int h) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::Font (juce::FontOptions (14.0f)); }
+    juce::Font getPopupMenuFont() override { return juce::Font (juce::FontOptions (14.0f)); }
 };
 
 class ResponseView : public juce::Component
 {
 public:
     void paint (juce::Graphics&) override;
-    void setCurves (bool showTask, EqMove t, bool showAnswer, EqMove a) { st = showTask; tm = t; sa = showAnswer; am = a; repaint(); }
+    void setCurves (bool showTask, std::vector<EqMove> t, bool showAnswer, std::vector<EqMove> a)
+    { st = showTask; tm = std::move (t); sa = showAnswer; am = std::move (a); repaint(); }
     void setMarks (std::vector<float> f) { marks = std::move (f); repaint(); }
 private:
     bool st = false, sa = false;
-    EqMove tm, am;
+    std::vector<EqMove> tm, am;
     std::vector<float> marks;
+};
+
+// Candidate bands as GEQ-like tiles: upper half = boost, lower half = cut.
+class BandBoard : public juce::Component
+{
+public:
+    std::vector<float> freqs;
+    std::vector<int> sel;      // 0 / +1 / -1 per band (my answer)
+    std::vector<int> truth;    // revealed task per band (after check)
+    std::vector<int> pts;      // points per task band (after check), -1 none
+    int dirMode = 3;           // 1 boost, 2 cut, 3 both
+    int maxSel = 1;
+    bool locked = false;
+    std::function<void()> onChange;
+    std::function<void()> onTooMany;
+
+    void setBands (std::vector<float> f) { freqs = std::move (f); clear(); }
+    void clear() { sel.assign (freqs.size(), 0); truth.assign (freqs.size(), 0); pts.assign (freqs.size(), -1); locked = false; repaint(); }
+    int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void toggle (int idx, int dir);
+private:
+    int hitIndex (juce::Point<float> p) const;
+    juce::Rectangle<float> tileBounds (int i) const;
+    int hover = -1, hoverDir = 0;
+};
+
+class StatsView : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    int answered = 0, avg = 0, exact = 0, streak = 0, best = 0;
+    juce::StringArray weak;
 };
 
 class Meter : public juce::Component
@@ -66,24 +97,25 @@ public:
 
     // exposed for tests
     Engine engine;
+    BandBoard board;
     void newQuestion();
     void checkAnswer();
-    void selectFreq (int idx);
-    void selectDir (int d);
     void setListen (Listen l);
+    void setLevel (int l);
+    std::vector<EqMove> taskMoves;
 
 private:
-    // audio
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
                                            const juce::AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart (juce::AudioIODevice*) override;
     void audioDeviceStopped() override {}
     void timerCallback() override;
 
-    void rebuildFreqButtons();
+    void rebuildBands();
     void updateUi();
     void showAudioSettings();
-    std::vector<float> currentFreqs() const;
+    int bandCount() const;
+    int corrCount() const;
     float currentGain() const;
     float currentQ() const;
     void saveSettings();
@@ -93,37 +125,30 @@ private:
     bool audioOpen = false;
     Look look;
 
-    // header
     LogoComponent logo;
+    juce::Label levelLbl, levelVal, levelInfo;
+    juce::TextButton levelDown, levelUp;
     juce::ComboBox sourceBox;
     juce::TextButton audioBtn;
     Meter inMeter;
     juce::Slider outGain;
-    juce::Label outLbl;
+    juce::Label outLbl, inLbl;
 
-    // settings panel
-    juce::Label setHdr, freqLbl, gainLbl, dirLbl, qLbl;
-    juce::ComboBox freqSet, gainBox, dirBox, qBox;
+    juce::Label srcHdr, setHdr, bandsLbl, corrLbl, gainLbl, dirLbl, qLbl, statHdr;
+    juce::ComboBox bandsBox, corrBox, gainBox, dirBox, qBox;
     juce::ToggleButton matchBtn, autoEqBtn;
+    StatsView stats;
 
-    // stats
-    juce::Label statHdr, statText;
-
-    // main
     juce::TextButton cleanBtn, taskBtn, answerBtn;
-    juce::Label hint, question;
-    juce::OwnedArray<juce::TextButton> freqBtns;
-    juce::TextButton boostBtn, cutBtn, checkBtn, nextBtn;
-    juce::Label result;
+    juce::Label hint, question, result;
+    juce::TextButton checkBtn, nextBtn;
     ResponseView view;
 
-    // quiz state
-    juce::Random rng;
-    EqMove taskMove;
-    int selFreq = -1, selDir = 0; // dir: +1 boost, -1 cut
-    bool checked = false, haveQuestion = false;
-    int qCount = 0, ptsSum = 0, exact = 0, streak = 0, bestStreak = 0;
-    std::map<int, std::pair<int,int>> perFreq; // freq(Hz rounded) -> (asked, exact)
+    std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };
+    int level = 1;
+    bool checked = false;
+    int qCount = 0, ptsSum = 0, exact = 0, streak = 0, bestStreak = 0, answeredCount = 0;
+    std::map<int, std::pair<int,int>> perFreq; // freq*10 -> (asked, exact)
     Listen listenState = Listen::Clean;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
