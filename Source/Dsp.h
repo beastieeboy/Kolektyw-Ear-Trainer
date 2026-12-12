@@ -259,18 +259,20 @@ inline std::vector<int> pickSpread (int n, int k, Rng& rng)
     return best;
 }
 
-// Points for one answer: frequency distance in octaves + direction.
+// Index on the third-octave grid (distance in grid steps, like the reference app)
+inline double gridIndex (float f) { return 3.0 * std::log2 (f / 1000.0); }
+
+// TYE-compatible score for one band (Bell only, same Q):
+//   f1 = 1 - steps/28, g1 = 1 - |dG|/36, g2 = g1*f1, q3 = t3 = f1*g2
+//   score = (f1^2 + g2^1.5 + q3 + t3) / 4 * 100
 inline int scoreAnswer (float correctF, float correctGain, float answerF, float answerGain)
 {
-    const double d = std::fabs (std::log2 (answerF / correctF));
-    int pts = 0;
-    if (d < 0.05) pts = 100;
-    else if (d <= 0.34) pts = 70;
-    else if (d <= 0.67) pts = 40;
-    else if (d <= 1.01) pts = 20;
-    const bool dirOk = (correctGain > 0) == (answerGain > 0);
-    if (! dirOk) pts /= 2;
-    return pts;
+    const double steps = std::fabs (std::round (gridIndex (answerF) - gridIndex (correctF)));
+    const double f1 = std::max (0.0, 1.0 - steps / 28.0);
+    const double g1 = std::max (0.0, 1.0 - std::fabs (correctGain - answerGain) / 36.0);
+    const double g2 = g1 * f1;
+    const double q3 = f1 * g2, t3 = f1 * g2;
+    return (int) std::lround ((f1 * f1 + std::pow (g2, 1.5) + q3 + t3) / 4.0 * 100.0);
 }
 // Multi-point score: each correct move is matched with the closest unused answer (greedy by distance).
 inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqMove>& ans, std::vector<int>* perMove = nullptr)
@@ -280,7 +282,7 @@ inline int scoreMulti (const std::vector<EqMove>& correct, const std::vector<EqM
     std::vector<P> ps;
     for (int c = 0; c < (int) correct.size(); ++c)
         for (int a = 0; a < (int) ans.size(); ++a)
-            ps.push_back ({ std::fabs (std::log2 (ans[(size_t) a].freq / correct[(size_t) c].freq)) + ((ans[(size_t) a].gainDb > 0) != (correct[(size_t) c].gainDb > 0) ? 0.01 : 0.0), c, a });
+            ps.push_back ({ 100.0 - scoreAnswer (correct[(size_t) c].freq, correct[(size_t) c].gainDb, ans[(size_t) a].freq, ans[(size_t) a].gainDb), c, a });
     std::sort (ps.begin(), ps.end(), [] (auto& x, auto& y) { return x.d < y.d; });
     std::vector<int> pts (correct.size(), 0);
     std::vector<bool> usedC (correct.size()), usedA (ans.size());

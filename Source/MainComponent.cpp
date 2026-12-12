@@ -444,11 +444,10 @@ MainComponent::MainComponent (bool openAudio)
     for (int n = 3; n <= 20; ++n) bandsBox.addItem (juce::String (n) + T (" pasm"), n);
     bandsBox.addItem (T ("31 pasm (wszystkie)"), 31);
     for (int n = 1; n <= 10; ++n) corrBox.addItem (juce::String (n), n);
-    gainBox.addItem ("3 dB", 3); gainBox.addItem ("6 dB", 6); gainBox.addItem ("9 dB", 9);
-    gainBox.addItem ("12 dB", 12); gainBox.addItem ("15 dB", 15);
+    for (int gdb : { 3, 6, 9, 12, 15, 18 }) gainBox.addItem (juce::String (gdb) + " dB", gdb);
     dirBox.addItem (T ("Tylko boost"), 1); dirBox.addItem (T ("Tylko cut"), 2); dirBox.addItem (T ("Boost i cut"), 3);
-    qBox.addItem (T ("Szeroko (Q 0,7)"), 7); qBox.addItem (T ("Średnio (Q 1,4)"), 14);
-    qBox.addItem (T ("Wąsko (Q 3)"), 30); qBox.addItem (T ("Bardzo wąsko (Q 6)"), 60);
+    qBox.addItem ("Q 0,5", 5); qBox.addItem ("Q 0,8", 8); qBox.addItem ("Q 1,2", 12);
+    qBox.addItem ("Q 3", 30); qBox.addItem ("Q 10", 100); qBox.addItem (T ("Q 25 (sprzężenie)"), 250);
     for (auto* b : { &bandsBox, &corrBox, &gainBox, &dirBox, &qBox })
     {
         addAndMakeVisible (*b);
@@ -513,9 +512,9 @@ MainComponent::MainComponent (bool openAudio)
 
     // restore
     sourceBox.setSelectedId (props->getIntValue ("source", 1), juce::dontSendNotification);
-    gainBox.setSelectedId (props->getIntValue ("gain", 12), juce::dontSendNotification);
+    gainBox.setSelectedId (props->getIntValue ("gain2", 9), juce::dontSendNotification);
     dirBox.setSelectedId (props->getIntValue ("dir", 3), juce::dontSendNotification);
-    qBox.setSelectedId (props->getIntValue ("q", 14), juce::dontSendNotification);
+    qBox.setSelectedId (props->getIntValue ("q2", 12), juce::dontSendNotification);
     matchBtn.setToggleState (props->getBoolValue ("match", true), juce::dontSendNotification);
     autoEqBtn.setToggleState (props->getBoolValue ("autoEq", false), juce::dontSendNotification);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
@@ -554,9 +553,9 @@ void MainComponent::saveSettings()
 {
     if (! props) return;
     props->setValue ("source", sourceBox.getSelectedId());
-    props->setValue ("gain", gainBox.getSelectedId());
+    props->setValue ("gain2", gainBox.getSelectedId());
     props->setValue ("dir", dirBox.getSelectedId());
-    props->setValue ("q", qBox.getSelectedId());
+    props->setValue ("q2", qBox.getSelectedId());
     props->setValue ("match", matchBtn.getToggleState());
     props->setValue ("autoEq", autoEqBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
@@ -583,7 +582,7 @@ void MainComponent::timerCallback()
 int MainComponent::bandCount() const { return juce::jmax (3, bandsBox.getSelectedId()); }
 int MainComponent::corrCount() const { return juce::jlimit (1, juce::jmax (1, bandCount() - 1), corrBox.getSelectedId()); }
 float MainComponent::currentGain() const { return (float) juce::jmax (3, gainBox.getSelectedId()); }
-float MainComponent::currentQ() const { return juce::jmax (7, qBox.getSelectedId()) / 10.0f; }
+float MainComponent::currentQ() const { return juce::jmax (5, qBox.getSelectedId()) / 10.0f; }
 
 // Level L: L+2 bands from the thirds (3..20, then 31) and L correction points (max 10).
 void MainComponent::setLevel (int l)

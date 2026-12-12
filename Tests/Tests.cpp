@@ -69,11 +69,13 @@ int main (int argc, char** argv)
     }
 
     // 5. scoring
-    CHECK (scoreAnswer (1000, 6, 1000, 6) == 100, "exact = 100");
-    CHECK (scoreAnswer (1000, 6, 1250, 6) == 70, "1/3 oct = 70");
-    CHECK (scoreAnswer (1000, 6, 2000, 6) == 20, "1 oct = 20");
-    CHECK (scoreAnswer (1000, 6, 4000, 6) == 0, "2 oct = 0");
-    CHECK (scoreAnswer (1000, 6, 1000, -6) == 50, "wrong dir = 50");
+    // values computed from the reference formula
+    CHECK (scoreAnswer (1000, 9, 1000, 9) == 100, "exact = 100");
+    CHECK (scoreAnswer (1000, 9, 1250, 9) == 93, "1 step = 93 (%d)", scoreAnswer (1000, 9, 1250, 9));
+    CHECK (scoreAnswer (1000, 9, 1600, 9) == 87, "2 steps = 87 (%d)", scoreAnswer (1000, 9, 1600, 9));
+    CHECK (scoreAnswer (1000, 9, 2000, 9) == 81, "3 steps = 81 (%d)", scoreAnswer (1000, 9, 2000, 9));
+    CHECK (scoreAnswer (1000, 9, 4000, 9) == 64, "6 steps = 64 (%d)", scoreAnswer (1000, 9, 4000, 9));
+    CHECK (scoreAnswer (1000, 9, 1000, -9) == 59, "wrong sign 9 dB = 59 (%d)", scoreAnswer (1000, 9, 1000, -9));
 
     // 6. bands, spread, multi scoring
     {
@@ -89,7 +91,7 @@ int main (int argc, char** argv)
         CHECK (noAdj, "3 of 6 bands never neighbours");
         std::vector<EqMove> c { { 100, 6, 1 }, { 1000, -6, 1 } };
         CHECK (scoreMulti (c, { { 1000, -6, 1 }, { 100, 6, 1 } }) == 100, "multi exact (order-free) = 100");
-        CHECK (scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }) == 60, "multi one exact, one 1 oct off = 60");
+        CHECK (scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }) == 90, "multi one exact, one 1 oct off = 90 (%d)", scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }));
         // two-band task through engine
         Engine e2; e2.prepare (48000); e2.loudnessMatch = false; e2.outGainDb = 0;
         e2.setTask ({ { 250, 12, 1.4f }, { 4000, -12, 1.4f } });
