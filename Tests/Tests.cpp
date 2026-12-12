@@ -89,6 +89,15 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (img, fos);
         std::printf ("snapshot -> %s\n", out.getFullPathName().toRawUTF8());
     }
+    // 7. app icon + logo preview
+    if (argc > 2)
+    {
+        juce::Image icon (juce::Image::ARGB, 1024, 1024, true);
+        { juce::Graphics g (icon); drawLogoMark (g, { 0, 0, 1024, 1024 }, true); }
+        juce::File f (argv[2]); f.deleteFile(); juce::FileOutputStream fo (f);
+        juce::PNGImageFormat().writeImageToStream (icon, fo);
+        std::printf ("icon -> %s\n", argv[2]);
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
 }

@@ -1,9 +1,9 @@
 #include "MainComponent.h"
 
-class SluchowniaApp : public juce::JUCEApplication
+class EarTrainerApp : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override { return "Sluchownia"; }
+    const juce::String getApplicationName() override { return "Kolektyw Ear Trainer"; }
     const juce::String getApplicationVersion() override { return "0.1.0"; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
@@ -14,7 +14,7 @@ public:
 private:
     struct Window : public juce::DocumentWindow
     {
-        Window() : DocumentWindow (sl::T ("Słuchownia"), sl::col::bg, DocumentWindow::allButtons)
+        Window() : DocumentWindow ("Kolektyw Ear Trainer", sl::col::bg, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new sl::MainComponent (true), true);
@@ -29,4 +29,4 @@ private:
     std::unique_ptr<Window> window;
 };
 
-START_JUCE_APPLICATION (SluchowniaApp)
+START_JUCE_APPLICATION (EarTrainerApp)

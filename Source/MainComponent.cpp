@@ -139,16 +139,12 @@ MainComponent::MainComponent (bool openAudio)
     setWantsKeyboardFocus (true);
 
     juce::PropertiesFile::Options po;
-    po.applicationName = "Sluchownia";
+    po.applicationName = "Kolektyw Ear Trainer";
     po.filenameSuffix = ".settings";
     po.osxLibrarySubFolder = "Application Support";
     props = std::make_unique<juce::PropertiesFile> (po);
 
-    title.setText (T ("SŁUCHOWNIA"), juce::dontSendNotification);
-    styleLabel (title, 24.0f, col::text, true);
-    subtitle.setText (T ("trening słuchu · EQ"), juce::dontSendNotification);
-    styleLabel (subtitle, 13.0f, col::dim);
-    addAndMakeVisible (title); addAndMakeVisible (subtitle);
+    addAndMakeVisible (logo);
 
     sourceBox.addItem (T ("Wejście audio (Spotify przez BlackHole)"), 1);
     sourceBox.addItem (T ("Szum różowy"), 2);
@@ -559,10 +555,8 @@ void MainComponent::paint (juce::Graphics& g)
 void MainComponent::resized()
 {
     auto r = getLocalBounds();
-    auto header = r.removeFromTop (64).reduced (16, 10);
-    auto tl = header.removeFromLeft (220);
-    title.setBounds (tl.removeFromTop (26));
-    subtitle.setBounds (tl);
+    auto header = r.removeFromTop (64).reduced (14, 8);
+    logo.setBounds (header.removeFromLeft (230).withTrimmedTop (-4).withTrimmedBottom (-4));
     auto hr = header;
     outGain.setBounds (hr.removeFromRight (200).withSizeKeepingCentre (200, 24));
     outLbl.setBounds (hr.removeFromRight (70).withSizeKeepingCentre (70, 24));

@@ -13,17 +13,17 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       - name: Build
-        run: cmake --build build --config Release --target Sluchownia -- -quiet
+        run: cmake --build build --config Release --target EarTrainer -- -quiet
       - name: Sign and zip
         run: |
-          APP=$(find build -name "Sluchownia.app" -path "*Release*" | head -1)
+          APP=$(find build -name "Kolektyw Ear Trainer.app" -path "*Release*" | head -1)
           echo "$APP"
           codesign --force --deep -s - "$APP"
           codesign -dv "$APP"
           mkdir -p dist
-          ditto -c -k --keepParent "$APP" dist/Sluchownia-macOS.zip
+          ditto -c -k --keepParent "$APP" dist/Kolektyw-Ear-Trainer-macOS.zip
       - uses: actions/upload-artifact@v4
-        with: { name: mac, path: dist/Sluchownia-macOS.zip }
+        with: { name: mac, path: dist/Kolektyw-Ear-Trainer-macOS.zip }
   publish:
     needs: mac
     runs-on: ubuntu-latest

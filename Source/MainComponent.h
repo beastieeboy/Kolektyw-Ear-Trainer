@@ -3,6 +3,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <map>
 #include "Dsp.h"
+#include "Logo.h"
 
 namespace sl
 {
@@ -93,7 +94,7 @@ private:
     Look look;
 
     // header
-    juce::Label title, subtitle;
+    LogoComponent logo;
     juce::ComboBox sourceBox;
     juce::TextButton audioBtn;
     Meter inMeter;
