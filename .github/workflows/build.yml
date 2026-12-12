@@ -1,0 +1,40 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build
+        run: cmake --build build --config Release --target Sluchownia -- -quiet
+      - name: Sign and zip
+        run: |
+          APP=$(find build -name "Sluchownia.app" -path "*Release*" | head -1)
+          echo "$APP"
+          codesign --force --deep -s - "$APP"
+          codesign -dv "$APP"
+          mkdir -p dist
+          ditto -c -k --keepParent "$APP" dist/Sluchownia-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/Sluchownia-macOS.zip }
+  publish:
+    needs: mac
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: out }
+      - name: Push to builds branch
+        run: |
+          cd out
+          git init -q -b builds
+          git config user.name ci; git config user.email ci@example.com
+          echo "${GITHUB_SHA}" > COMMIT.txt
+          git add . && git commit -qm "build ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds
