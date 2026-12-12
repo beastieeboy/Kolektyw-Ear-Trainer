@@ -125,7 +125,7 @@ int main (int argc, char** argv)
     };
     {
         MainComponent mc (false);
-        mc.setLevel (3);
+        mc.setLevel (5);
         mc.setListen (Listen::Task);
         // answer: one right, others wrong
         const auto& f = mc.board.freqs;
@@ -135,12 +135,11 @@ int main (int argc, char** argv)
         mc.checkAnswer();
         snap (mc, argc > 1 ? argv[1] : "/tmp/ket.png");
         MainComponent m2 (false);
-        m2.setLevel (19);
+        m2.setLevel (21);
         m2.board.toggle (5, 1);
         snap (m2, "/tmp/ket31.png");
-        m2.showPage (MainComponent::PageExercise); snap (m2, "/tmp/ket_cw.png");
-        m2.showPage (MainComponent::PagePlayer); snap (m2, "/tmp/ket_pl.png");
-        mc.showPage (MainComponent::PageStats); snap (mc, "/tmp/ket_st.png");
+        MainComponent m3 (false);
+        m3.setLevel (1); m3.board.toggle (0, 1); m3.checkAnswer(); snap (m3, "/tmp/ket1.png");
     }
 
     // 7. app icon + logo preview

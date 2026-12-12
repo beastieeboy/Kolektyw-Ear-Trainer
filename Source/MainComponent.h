@@ -22,6 +22,7 @@ public:
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
     juce::Font getTextButtonFont (juce::TextButton&, int h) override;
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
     juce::Font getPopupMenuFont() override { return juce::Font (juce::FontOptions (14.0f)); }
 };
 
@@ -268,6 +269,7 @@ private:
     juce::TextButton resetStatsBtn;
 
     std::vector<juce::Component*> pages[4];
+    std::vector<juce::Component*> unused;
 
     std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };
     int level = 1;

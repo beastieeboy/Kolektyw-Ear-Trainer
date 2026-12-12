@@ -6,30 +6,29 @@ namespace sl
 {
 namespace col
 {
-    // sidebar (dark graphite, Kolektyw)
-    const juce::Colour side      { 0xff171a21 };
-    const juce::Colour side2     { 0xff21252e };
-    const juce::Colour sideEdge  { 0xff2c313c };
-    const juce::Colour sideText  { 0xffd8dde6 };
-    const juce::Colour sideMuted { 0xff7f8898 };
-    // main area (light)
-    const juce::Colour bg      { 0xffeceef2 };
-    const juce::Colour card    { 0xffffffff };
-    const juce::Colour card2   { 0xfff4f5f8 };
-    const juce::Colour edge    { 0xffd9dde4 };
-    const juce::Colour grid    { 0xffe7eaef };
-    const juce::Colour gridStrong { 0xffc5cbd5 };
-    const juce::Colour text    { 0xff1d222b };
-    const juce::Colour muted   { 0xff79818f };
-    const juce::Colour dim     { 0xffb4bac4 };
-    const juce::Colour ink     { 0xff262b35 };   // selected toggles
-    const juce::Colour clean   { 0xff17a56c };   // clean signal: green
-    const juce::Colour task    { 0xffec8a2b };   // EQ task / solution: orange
-    const juce::Colour answer  { 0xff3b7ddd };   // my answer: blue
-    const juce::Colour red     { 0xffff3b30 };   // Kolektyw dot, primary action
-    const juce::Colour gold    { 0xffe9c54b };   // product line on dark
-    const juce::Colour good    { 0xff17a56c };
-    const juce::Colour bad     { 0xffe5484d };
+    // neutral graphite, no blue tint
+    const juce::Colour side      { 0xff141517 };
+    const juce::Colour side2     { 0xff1d1e21 };
+    const juce::Colour sideEdge  { 0xff2e3034 };
+    const juce::Colour sideText  { 0xffe4e4e6 };
+    const juce::Colour sideMuted { 0xff8a8c92 };
+    const juce::Colour bg      { 0xff18191b };
+    const juce::Colour card    { 0xff202124 };
+    const juce::Colour card2   { 0xff27282c };
+    const juce::Colour edge    { 0xff323338 };
+    const juce::Colour grid    { 0xff2a2b2f };
+    const juce::Colour gridStrong { 0xff46484e };
+    const juce::Colour text    { 0xffe6e6e8 };
+    const juce::Colour muted   { 0xff8d8f96 };
+    const juce::Colour dim     { 0xff55575d };
+    const juce::Colour ink     { 0xffe9c54b };   // selected toggles: Kolektyw gold
+    const juce::Colour clean   { 0xff2fc486 };
+    const juce::Colour task    { 0xffef9133 };   // EQ / solution: orange
+    const juce::Colour answer  { 0xff5b93ea };   // my answer: blue
+    const juce::Colour red     { 0xffff3b30 };
+    const juce::Colour gold    { 0xffe9c54b };
+    const juce::Colour good    { 0xff2fc486 };
+    const juce::Colour bad     { 0xffef5350 };
 }
 
 // Soft glow stroke in the Kolektyw style (wide translucent layers + bright core).
