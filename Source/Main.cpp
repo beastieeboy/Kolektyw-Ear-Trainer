@@ -4,7 +4,7 @@ class EarTrainerApp : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "Kolektyw Ear Trainer"; }
-    const juce::String getApplicationVersion() override { return "0.4.0"; }
+    const juce::String getApplicationVersion() override { return KET_VERSION; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise (const juce::String&) override { window = std::make_unique<Window>(); }
@@ -14,7 +14,7 @@ public:
 private:
     struct Window : public juce::DocumentWindow
     {
-        Window() : DocumentWindow ("Kolektyw Ear Trainer", sl::col::bg, DocumentWindow::allButtons)
+        Window() : DocumentWindow ("Kolektyw Ear Trainer v" KET_VERSION, sl::col::bg, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new sl::MainComponent (true), true);

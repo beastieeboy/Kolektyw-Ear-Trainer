@@ -76,6 +76,9 @@ public:
         g.setColour (col::task);
         g.setFont (juce::FontOptions (r.getHeight() * 0.78f, juce::Font::bold).withKerningFactor (0.32f));
         g.drawText ("EAR TRAINER", r.translated (2.0f, 1.0f), juce::Justification::centredLeft);
+        g.setColour (col::muted);
+        g.setFont (juce::FontOptions (r.getHeight() * 0.62f, juce::Font::bold));
+        g.drawText ("v" + juce::String (KET_VERSION), r.translated (0.0f, 1.0f), juce::Justification::centredRight);
     }
 
     // App icon: graphite tile, ((●)) mark and a gold EQ bell.
