@@ -487,7 +487,7 @@ MainComponent::MainComponent (bool openAudio)
         b.setColour (juce::TextButton::buttonOnColourId, c);
         b.setColour (juce::TextButton::textColourOffId, c.withMultipliedAlpha (0.75f));
         b.setColour (juce::TextButton::textColourOnId, c.brighter (0.3f));
-        b.getProperties().set ("fontSize", 22.0f);
+        b.getProperties().set ("fontSize", l == Listen::Answer ? 17.0f : 22.0f);
         b.getProperties().set ("radius", 12.0f);
         b.setWantsKeyboardFocus (false);
         b.onClick = [this, l] { setListen (l); };
@@ -501,7 +501,8 @@ MainComponent::MainComponent (bool openAudio)
     styleLabel (hint, 12.0f, col::muted);
     hint.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (hint);
-    styleLabel (question, 16.0f, col::text, true);
+    styleLabel (question, 15.0f, col::text, true);
+    question.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (question);
     styleLabel (result, 16.0f, col::text, true);
     addAndMakeVisible (result);
@@ -540,6 +541,8 @@ MainComponent::MainComponent (bool openAudio)
     checkBtn.setButtonText (T ("SPRAWDŹ"));
     checkBtn.setColour (juce::TextButton::buttonColourId, col::task);
     checkBtn.setColour (juce::TextButton::textColourOffId, col::bg);
+    checkBtn.getProperties().set ("fontSize", 22.0f);
+    checkBtn.getProperties().set ("radius", 12.0f);
     checkBtn.onClick = [this] { checkAnswer(); };
     nextBtn.setButtonText (T ("NASTĘPNE  →"));
     nextBtn.onClick = [this] { newQuestion(); };
@@ -897,16 +900,16 @@ void MainComponent::resized()
     auto m = r.reduced (16, 14);
     auto ab = m.removeFromTop (76);
     const int bw = (ab.getWidth() - 28) / 3;
-    cleanBtn.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (14);
-    taskBtn.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (14);
-    answerBtn.setBounds (ab);
+    const int x0 = ab.getX(), x1 = x0 + bw + 14, x2 = x1 + bw + 14;
+    cleanBtn.setBounds (x0, ab.getY(), bw, ab.getHeight());
+    taskBtn.setBounds (x1, ab.getY(), bw, ab.getHeight());
+    checkBtn.setBounds (x2, ab.getY(), ab.getRight() - x2, ab.getHeight());
     hint.setBounds (m.removeFromTop (26));
     m.removeFromTop (4);
-    auto qrow = m.removeFromTop (40);
-    nextBtn.setBounds (qrow.removeFromRight (150));
-    qrow.removeFromRight (10);
-    checkBtn.setBounds (qrow.removeFromRight (150));
-    question.setBounds (qrow);
+    auto qrow = m.removeFromTop (48);
+    question.setBounds (x0, qrow.getY(), bw, qrow.getHeight());
+    answerBtn.setBounds (x1, qrow.getY(), bw, qrow.getHeight());
+    nextBtn.setBounds (x2, qrow.getY(), ab.getRight() - x2, qrow.getHeight());
     if (toolLS.isVisible())
     {
     m.removeFromTop (6);
