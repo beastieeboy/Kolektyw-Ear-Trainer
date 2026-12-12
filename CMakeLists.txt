@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(KolektywEarTrainer VERSION 0.5.1)
+project(KolektywEarTrainer VERSION 0.6.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(APPLE)
@@ -14,7 +14,7 @@ else()
   FetchContent_MakeAvailable(JUCE)
 endif()
 
-juce_add_binary_data(KetAssets SOURCES Resources/logo_white.svg Resources/fonts/BarlowSemiCondensed-Medium.ttf Resources/fonts/BarlowSemiCondensed-SemiBold.ttf)
+juce_add_binary_data(KetAssets SOURCES Resources/logo_white.svg)
 set_target_properties(KetAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 option(SLUCH_BUILD_TESTS "Build offline tests" OFF)
@@ -24,7 +24,7 @@ juce_add_gui_app(EarTrainer
   ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon.png"
   COMPANY_NAME "K&G Grzegorz Stec"
   BUNDLE_ID "pl.kg.kolektyw-ear-trainer"
-  VERSION 0.5.1
+  VERSION 0.6.0
   MICROPHONE_PERMISSION_ENABLED TRUE
   MICROPHONE_PERMISSION_TEXT "Kolektyw Ear Trainer potrzebuje wejscia audio, zeby odbierac muzyke (np. ze Spotify przez BlackHole).")
 

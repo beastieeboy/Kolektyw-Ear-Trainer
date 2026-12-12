@@ -19,7 +19,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new sl::MainComponent (true), true);
             setResizable (true, true);
-            setResizeLimits (1200, 760, 3000, 2000);
+            setResizeLimits (1240, 800, 3000, 2000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
             getContentComponent()->grabKeyboardFocus();

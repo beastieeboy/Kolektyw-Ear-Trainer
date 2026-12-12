@@ -102,7 +102,7 @@ private:
     std::vector<float> marks;
 };
 
-// Candidate bands as GEQ-like strips: solution chip on top, answer fader below (upper half boost, lower half cut).
+// Candidate bands as dots on an EQ graph: drag a dot up (boost) or down (cut). After checking the task curve and dots appear too.
 class BandBoard : public juce::Component
 {
 public:
@@ -112,12 +112,15 @@ public:
     std::vector<int> truth;    // revealed task per band (after check)
     std::vector<int> truthType;
     std::vector<int> pairCol;  // for a task band: column of the answer it was paired with, -1 none
-    int tool = Bell;           // filter type applied by the next click
-    std::vector<int> pts;      // points per task band (after check), -1 none
-    int dirMode = 3;           // 1 boost, 2 cut, 3 both
+    int tool = Bell;
+    std::vector<int> pts;
+    int dirMode = 3;
     int maxSel = 1;
-    float gainDb = 9.0f;
+    float gainDb = 9.0f, q = 1.2f;
     bool locked = false;
+    std::vector<EqMove> task;
+    bool showTask = false, noChange = false;
+    int score = -1;
     std::function<void()> onChange;
     std::function<void()> onTooMany;
 
@@ -126,21 +129,25 @@ public:
     {
         const auto n = freqs.size();
         sel.assign (n, 0); selType.assign (n, 0); truthType.assign (n, 0); truth.assign (n, 0); pts.assign (n, -1); pairCol.assign (n, -1);
-        locked = false; repaint();
+        locked = false; showTask = false; noChange = false; score = -1; task.clear(); repaint();
     }
     int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
+    std::vector<EqMove> answerMoves() const;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
     void toggle (int idx, int dir);
+    void setSel (int idx, int dir);
 private:
+    juce::Rectangle<float> plot() const;
+    float xFor (double f) const;
+    float yFor (double db) const;
     int hitIndex (juce::Point<float> p) const;
-    juce::Rectangle<float> column (int i) const;
-    juce::Rectangle<float> strip (int i) const;
-    juce::Rectangle<float> chip (int i) const;
-    float knobY (int i, int dir) const;
-    int hover = -1, hoverDir = 0;
+    int dirFor (float y) const;
+    int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0;
 };
 
 // Question before checking, result (EQ vs TY) after.
@@ -246,7 +253,7 @@ private:
     ChoiceGrid sourceGrid;
     juce::TextButton audioBtn;
     juce::Label deviceInfo, routeHelp;
-    juce::ToggleButton matchBtn, autoEqBtn;
+    juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn;
 
     // page 2: exercise
     Card levelCard, designCard;
@@ -270,6 +277,9 @@ private:
 
     std::vector<juce::Component*> pages[4];
     std::vector<juce::Component*> unused;
+    juce::Image wall;
+    juce::Rectangle<float> sidePanel, ioPill;
+    std::vector<juce::Rectangle<float>> groups;
 
     std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };
     int level = 1;

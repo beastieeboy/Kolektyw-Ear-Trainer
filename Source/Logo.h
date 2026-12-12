@@ -6,29 +6,61 @@ namespace sl
 {
 namespace col
 {
-    // neutral graphite, no blue tint
-    const juce::Colour side      { 0xff141517 };
-    const juce::Colour side2     { 0xff1d1e21 };
-    const juce::Colour sideEdge  { 0xff2e3034 };
-    const juce::Colour sideText  { 0xffe4e4e6 };
-    const juce::Colour sideMuted { 0xff8a8c92 };
-    const juce::Colour bg      { 0xff18191b };
-    const juce::Colour card    { 0xff202124 };
-    const juce::Colour card2   { 0xff27282c };
-    const juce::Colour edge    { 0xff323338 };
-    const juce::Colour grid    { 0xff2a2b2f };
-    const juce::Colour gridStrong { 0xff46484e };
-    const juce::Colour text    { 0xffe6e6e8 };
-    const juce::Colour muted   { 0xff8d8f96 };
-    const juce::Colour dim     { 0xff55575d };
-    const juce::Colour ink     { 0xffe9c54b };   // selected toggles: Kolektyw gold
-    const juce::Colour clean   { 0xff2fc486 };
-    const juce::Colour task    { 0xffef9133 };   // EQ / solution: orange
-    const juce::Colour answer  { 0xff5b93ea };   // my answer: blue
+    // Liquid Glass on a deep blue wallpaper (macOS Tahoe feel)
+    const juce::Colour wallTop   { 0xff08142e };
+    const juce::Colour wallMid   { 0xff123a86 };
+    const juce::Colour wallLow   { 0xff0a2259 };
+    const juce::Colour solid     { 0xff16213a };   // opaque panels (popups, dialogs)
+    const juce::Colour side      { 0xff16213a };
+    const juce::Colour side2     { 0x1fffffff };
+    const juce::Colour sideEdge  { 0x26ffffff };
+    const juce::Colour sideText  { 0xeeffffff };
+    const juce::Colour sideMuted { 0x94ffffff };
+    const juce::Colour bg      { 0xff0b1733 };
+    const juce::Colour card    { 0x14ffffff };
+    const juce::Colour card2   { 0x0dffffff };
+    const juce::Colour edge    { 0x24ffffff };
+    const juce::Colour grid    { 0x12ffffff };
+    const juce::Colour gridStrong { 0x38ffffff };
+    const juce::Colour text    { 0xf0ffffff };
+    const juce::Colour muted   { 0x94ffffff };
+    const juce::Colour dim     { 0x4dffffff };
+    const juce::Colour ink     { 0xff0a84ff };   // system blue accent
+    const juce::Colour accent  { 0xff0a84ff };
+    const juce::Colour clean   { 0xff30d158 };
+    const juce::Colour task    { 0xffff9f0a };
+    const juce::Colour answer  { 0xff64b5ff };
     const juce::Colour red     { 0xffff3b30 };
     const juce::Colour gold    { 0xffe9c54b };
-    const juce::Colour good    { 0xff2fc486 };
-    const juce::Colour bad     { 0xffef5350 };
+    const juce::Colour good    { 0xff30d158 };
+    const juce::Colour bad     { 0xffff453a };
+}
+
+// Liquid-glass panel: translucent fill, soft shadow, hairline rim and a specular top highlight.
+inline void glass (juce::Graphics& g, juce::Rectangle<float> r, float rad, float strength = 1.0f, bool shadow = true)
+{
+    if (shadow)
+    {
+        for (int i = 3; i >= 1; --i)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.07f * strength));
+            g.fillRoundedRectangle (r.expanded ((float) i * 2.0f).translated (0, (float) i * 2.0f), rad + i * 2.0f);
+        }
+    }
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.15f * strength), r.getX(), r.getY(),
+                                             juce::Colours::white.withAlpha (0.06f * strength), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, rad);
+    g.setColour (juce::Colours::white.withAlpha (0.16f * strength));
+    g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+    // specular rim along the top
+    juce::Path top;
+    top.addRoundedRectangle (r.reduced (1.0f), rad);
+    g.saveState();
+    g.reduceClipRegion (r.withHeight (juce::jmin (rad * 1.4f, r.getHeight() * 0.5f)).toNearestInt());
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.45f * strength), r.getCentreX(), r.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), r.getCentreX(), r.getY() + rad * 1.4f, false));
+    g.strokePath (top, juce::PathStrokeType (1.2f));
+    g.restoreState();
 }
 
 // Soft glow stroke in the Kolektyw style (wide translucent layers + bright core).

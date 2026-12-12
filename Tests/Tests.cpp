@@ -125,7 +125,7 @@ int main (int argc, char** argv)
     };
     {
         MainComponent mc (false);
-        mc.setLevel (5);
+        mc.setLevel (3);
         mc.setListen (Listen::Task);
         // answer: one right, others wrong
         const auto& f = mc.board.freqs;
@@ -135,7 +135,7 @@ int main (int argc, char** argv)
         mc.checkAnswer();
         snap (mc, argc > 1 ? argv[1] : "/tmp/ket.png");
         MainComponent m2 (false);
-        m2.setLevel (21);
+        m2.setLevel (19);
         m2.board.toggle (5, 1);
         snap (m2, "/tmp/ket31.png");
         MainComponent m3 (false);
