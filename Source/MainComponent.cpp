@@ -15,6 +15,34 @@ juce::String freqName (float f)
     return juce::String ((int) f);
 }
 
+const std::vector<Zone>& zones()
+{
+    static const std::vector<Zone> z = {
+        { 20,    60,    T ("Dudnienie"),         T ("Czujesz bardziej niż słyszysz: drżenie, wiatr, kroki po scenie."),          T ("Za dużo: buczy i zjada zapas mocy. Za mało: brak fundamentu.") },
+        { 60,    120,   T ("Uderzenie"),         T ("Klatka piersiowa stopy i basu, punch."),                                   T ("Za dużo: dudni i rozmywa. Za mało: stopa bez uderzenia.") },
+        { 120,   250,   T ("Dół i pełnia"),      T ("Ciało gitar, werbla i męskiego wokalu."),                                   T ("Za dużo: bumiaste, ciężkie. Za mało: cienko.") },
+        { 250,   500,   T ("Ciepło i muł"),      T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),                    T ("Za dużo: zamulone, mętne. Za mało: zimno, pusto.") },
+        { 500,   1000,  T ("Nosowość, pudło"),   T ("Pudełkowy, nosowy charakter, środek wokalu."),                             T ("Za dużo: jak z kartonu. Za mało: wydrążone środki.") },
+        { 1000,  2000,  T ("Twarde środki"),     T ("Klakson, telefon, czytelność gitar i wokalu."),                            T ("Za dużo: tanio, blaszanie. Za mało: wokal chowa się w miksie.") },
+        { 2000,  4000,  T ("Atak i chrupkość"),  T ("Atak werbla, kostka na strunach, zrozumiałość mowy."),                      T ("Za dużo: twardo, męczy ucho. Za mało: brak ataku.") },
+        { 4000,  6500,  T ("Obecność, kontur"),  T ("Wokal blisko słuchacza, definicja instrumentów."),                          T ("Za dużo: kłuje, agresywnie. Za mało: daleko, matowo.") },
+        { 6500,  10000, T ("Sybilanty, ostrość"),T ("Syczące s i sz, talerze, blask."),                                         T ("Za dużo: syczy i tnie. Za mało: głucho.") },
+        { 10000, 20000, T ("Powietrze"),         T ("Przestrzeń, oddech, połysk na górze."),                                    T ("Za dużo: szkliście, szum. Za mało: brak powietrza.") } };
+    return z;
+}
+
+const Zone* zoneFor (float f)
+{
+    for (auto& z : zones()) if (f >= z.lo && f < z.hi) return &z;
+    return f >= 20000 ? &zones().back() : &zones().front();
+}
+
+// Level number n (1..50) -> "C.S": C correction points (1..5), S band set (1..10)
+static const int kBandSteps[10] = { 3, 4, 5, 6, 8, 10, 12, 15, 20, 31 };
+static int levelCorr (int n)  { return (n - 1) / 10 + 1; }
+static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % 10], levelCorr (n) + 1); }
+static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % 10 + 1); }
+
 juce::String hzName (float f)
 {
     if (f >= 1000.0f) return freqName (f).dropLastCharacters (1) + " kHz";
@@ -232,28 +260,28 @@ void SideNav::mouseDown (const juce::MouseEvent& e)
 // ---------------- InfoBar ----------------
 void InfoBar::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    auto pill = [&] (float w, const juce::String& label, const juce::String& value, const juce::String& sub, juce::Colour vc)
+    auto r = getLocalBounds().toFloat().withTrimmedLeft (8);
+    const juce::Font lf (juce::FontOptions (14.0f)), vf (juce::FontOptions (20.0f, juce::Font::bold)), sf (juce::FontOptions (14.0f));
+    auto item = [&] (const juce::String& label, const juce::String& value, const juce::String& sub, juce::Colour vc, bool last)
     {
-        auto c = r.removeFromLeft (w).reduced (0, 4);
-        r.removeFromLeft (12);
-        glass (g, c, c.getHeight() * 0.5f, 1.0f, false);
-        c = c.reduced (20, 0);
-        g.setColour (col::muted);
-        g.setFont (juce::FontOptions (13.0f));
-        const float lw = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (13.0f)), label);
-        g.drawText (label, c.removeFromLeft (lw + 10), juce::Justification::centredLeft);
-        g.setColour (vc);
-        g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
-        const float vw = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)), value);
-        g.drawText (value, c.removeFromLeft (vw + 8), juce::Justification::centredLeft);
-        g.setColour (col::muted);
-        g.setFont (juce::FontOptions (13.5f));
-        g.drawText (sub, c, juce::Justification::centredLeft);
+        const float lw = juce::GlyphArrangement::getStringWidth (lf, label), vw = juce::GlyphArrangement::getStringWidth (vf, value);
+        const float sw = sub.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (sf, sub) + 8.0f;
+        g.setColour (col::muted); g.setFont (lf);
+        g.drawText (label, r.removeFromLeft (lw + 8), juce::Justification::centredLeft);
+        g.setColour (vc); g.setFont (vf);
+        g.drawText (value, r.removeFromLeft (vw + 4), juce::Justification::centredLeft);
+        if (sub.isNotEmpty()) { g.setColour (col::muted); g.setFont (sf); g.drawText (sub, r.removeFromLeft (sw).withTrimmedLeft (6), juce::Justification::centredLeft); }
+        if (! last)
+        {
+            r.removeFromLeft (16);
+            g.setColour (col::edge);
+            g.fillRect (juce::Rectangle<float> (r.getX(), r.getCentreY() - 12, 1.0f, 24.0f));
+            r.removeFromLeft (17);
+        }
     };
-    pill (270, T ("Ćwiczenie"), exercise, exerciseSub, col::text);
-    pill (150, T ("Wynik"), total, {}, col::answer);
-    pill (r.getWidth(), T ("Odpowiedzi"), quizzes, {}, col::text);
+    item (T ("Ćwiczenie"), exercise, exerciseSub, col::text, false);
+    item (T ("Wynik"), total, {}, col::answer, false);
+    item (T ("Odpowiedzi"), quizzes, {}, col::text, true);
 }
 
 // ---------------- ListenBox ----------------
@@ -436,7 +464,7 @@ static constexpr float kRange = 13.0f;
 
 juce::Rectangle<float> BandBoard::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (40);
+    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (70);
 }
 
 float BandBoard::xFor (double f) const
@@ -477,7 +505,7 @@ void BandBoard::mouseMove (const juce::MouseEvent& e)
 {
     const int h = locked ? -1 : hitIndex (e.position);
     const int d = h >= 0 ? dirFor (e.position.y) : 0;
-    if (h != hover || d != hoverDir) { hover = h; hoverDir = d; repaint(); }
+    if (h != hover || d != hoverDir) { if (h != hover && onHover) onHover (h >= 0 ? freqs[(size_t) h] : -1.0f); hover = h; hoverDir = d; repaint(); }
     setMouseCursor (h >= 0 ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
 }
 
@@ -592,6 +620,24 @@ void BandBoard::paint (juce::Graphics& g)
         {
             g.setColour (col::muted);
             g.drawText ((db > 0 ? "+" : "") + juce::String (db), (int) a.getX() - 44, (int) yFor (db) - 8, 36, 16, juce::Justification::right);
+        }
+    }
+
+    // zone strip with Polish descriptions
+    {
+        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 34, a.getWidth(), 24);
+        int k = 0;
+        for (auto& z : zones())
+        {
+            const float x0 = juce::jmax (zr.getX(), xFor (z.lo)), x1 = juce::jmin (zr.getRight(), xFor (z.hi));
+            auto seg = juce::Rectangle<float> (x0 + 1, zr.getY(), x1 - x0 - 2, zr.getHeight());
+            const bool hov = hover >= 0 && zoneFor (freqs[(size_t) hover]) == &z;
+            g.setColour (hov ? col::answer.withAlpha (0.30f) : juce::Colours::white.withAlpha (k % 2 ? 0.05f : 0.09f));
+            g.fillRoundedRectangle (seg, 6.0f);
+            g.setColour (hov ? col::text : col::muted);
+            g.setFont (juce::FontOptions (12.0f, hov ? juce::Font::bold : juce::Font::plain));
+            g.drawFittedText (z.name, seg.reduced (3, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            ++k;
         }
     }
 
@@ -722,6 +768,39 @@ void BandBoard::paint (juce::Graphics& g)
             g.drawText (juce::String (p), (int) x - 24, (int) ty, 48, 16, juce::Justification::centred);
         }
     }
+}
+
+// ---------------- HintView ----------------
+void HintView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (14, 12);
+    g.setColour (col::muted);
+    g.setFont (juce::FontOptions (13.5f));
+    g.drawText (T ("Podpowiedź"), r.removeFromTop (18), juce::Justification::centredLeft);
+    r.removeFromTop (4);
+    const Zone* z = freq > 0 ? zoneFor (freq) : nullptr;
+    if (z == nullptr)
+    {
+        g.setColour (col::text.withAlpha (0.8f));
+        g.setFont (juce::FontOptions (14.5f));
+        g.drawFittedText (T ("Najedź na kropkę pasma, a zobaczysz, za co ono odpowiada i jak brzmi za dużo albo za mało."), r.toNearestInt(), juce::Justification::topLeft, 5, 1.0f);
+        return;
+    }
+    g.setColour (col::text);
+    g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
+    g.drawText (hzName (freq) + "  " + z->name, r.removeFromTop (26), juce::Justification::centredLeft);
+    g.setColour (col::muted);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText (juce::String ((int) z->lo) + T ("–") + (z->hi >= 1000 ? juce::String (z->hi / 1000.0f, 1).replaceCharacter ('.', ',') + " kHz" : juce::String ((int) z->hi) + " Hz"), r.removeFromTop (18), juce::Justification::centredLeft);
+    r.removeFromTop (6);
+    g.setColour (col::text.withAlpha (0.9f));
+    g.setFont (juce::FontOptions (14.5f));
+    juce::AttributedString as;
+    as.append (z->what + "\n", juce::Font (juce::FontOptions (14.5f)), col::text.withAlpha (0.9f));
+    as.append (z->tip, juce::Font (juce::FontOptions (14.5f)), col::answer.brighter (0.2f));
+    as.setWordWrap (juce::AttributedString::byWord);
+    as.setLineSpacing (3.0f);
+    as.draw (g, r);
 }
 
 // ---------------- Result ----------------
@@ -955,9 +1034,9 @@ MainComponent::MainComponent (bool openAudio)
     std::vector<ChoiceGrid::Opt> bo;
     for (int n = 1; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
     bo.push_back ({ T ("31"), 31 });
-    bandsGrid.setOptions (bo, 11);
+    bandsGrid.setOptions (bo, 7);
     std::vector<ChoiceGrid::Opt> co;
-    for (int n = 1; n <= 10; ++n) co.push_back ({ juce::String (n), n });
+    for (int n = 1; n <= 5; ++n) co.push_back ({ juce::String (n), n });
     corrGrid.setOptions (co);
     typeGrid.setOptions ({ { "Bell", 1 }, { T ("Półki low i high"), 2 }, { T ("Bell + półki"), 3 } });
     gainGrid.setOptions ({ { "3 dB", 3 }, { "6 dB", 6 }, { "9 dB", 9 } });
@@ -990,9 +1069,22 @@ MainComponent::MainComponent (bool openAudio)
     toolGrid.fontSize = 14.5f;
     toolGrid.onChange = [this] (int id) { setTool (id - 1); };
     hint.setText (T ("Kropki pasm ciągniesz w górę albo w dół. Klik na kropce ją zdejmuje. Spacja: czysty / EQ, Enter: sprawdź i dalej, N: pomiń."), juce::dontSendNotification);
-    styleLabel (hint, 13.0f, col::muted);
+    styleLabel (hint, 14.0f, col::muted);
     hint.setJustificationType (juce::Justification::centred);
     board.onChange = [this] { resultView.note = {}; updateUi(); };
+    board.onHover = [this] (float f)
+    {
+        static const juce::String keys = hint.getText();
+        if (f > 0)
+        {
+            hintView.freq = f; hintView.repaint();
+            const Zone* z = zoneFor (f);
+            hint.setText (hzName (f) + T (", ") + z->name + T (":  ") + z->what + "  " + z->tip, juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, col::text);
+        }
+        else { hint.setText (keys, juce::dontSendNotification); hint.setColour (juce::Label::textColourId, col::muted); }
+    };
+    addAndMakeVisible (hintView);
     board.onTooMany = [this]
     {
         resultView.note = T ("Masz już ") + juce::String (corrCount()) + T (" zaznaczone. Odznacz któreś, żeby wybrać inne.");
@@ -1045,7 +1137,7 @@ MainComponent::MainComponent (bool openAudio)
     }
     else engine.prepare (48000.0);
 
-    setLevel (props->getIntValue ("level3", props->getIntValue ("level", 1)));
+    setLevel (props->getIntValue ("level4", 1));
     setSize (1300, 840);
     showPage (PageTraining);
     startTimerHz (30);
@@ -1113,7 +1205,7 @@ void MainComponent::saveSettings()
     props->setValue ("autoEq", autoEqBtn.getToggleState());
     props->setValue ("noChange", noChangeBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
-    props->setValue ("level3", level);
+    props->setValue ("level4", level);
     props->saveIfNeeded();
 }
 
@@ -1146,17 +1238,16 @@ void MainComponent::timerCallback()
 }
 
 int MainComponent::bandCount() const { return juce::jmax (1, bandsGrid.getSelected()); }
-int MainComponent::corrCount() const { return juce::jlimit (1, juce::jmax (1, bandCount() - 1), corrGrid.getSelected()); }
+int MainComponent::corrCount() const { return juce::jlimit (1, juce::jmax (1, juce::jmin (5, bandCount() - 1)), corrGrid.getSelected()); }
 float MainComponent::currentGain() const { return (float) juce::jmax (3, gainGrid.getSelected()); }
 float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected()) / 10.0f; }
 
 // Level L: L+2 bands from the thirds (3..20, then 31) and L correction points (max 10).
 void MainComponent::setLevel (int l)
 {
-    level = juce::jlimit (1, 19, l);
-    const int bands = level >= 19 ? 31 : level + 2;
-    bandsGrid.setSelected (bands);
-    corrGrid.setSelected (juce::jmin (10, level));
+    level = juce::jlimit (1, 50, l);
+    bandsGrid.setSelected (levelBands (level));
+    corrGrid.setSelected (levelCorr (level));
     rebuildBands();
     saveSettings();
     newQuestion();
@@ -1164,20 +1255,20 @@ void MainComponent::setLevel (int l)
 
 void MainComponent::rebuildBands()
 {
-    board.setBands (spreadBands (bandCount()));
+    board.setBands (importantBands (bandCount()));
     board.dirMode = dirGrid.getSelected();
     board.maxSel = corrCount();
     board.gainDb = currentGain();
     if (corrGrid.getSelected() != corrCount()) corrGrid.setSelected (corrCount());
     view.setMarks (board.freqs);
     const int b = bandCount(), c = corrCount();
-    const int guess = b == 31 ? 19 : b - 2;
-    const bool isLevel = guess >= 1 && (juce::jmin (10, guess) == c);
-    if (isLevel) level = guess;
-    levelVal.setText (isLevel ? juce::String (level) : T ("–"), juce::dontSendNotification);
+    bool isLevel = levelBands (level) == b && levelCorr (level) == c;
+    for (int n = 1; n <= 50 && ! isLevel; ++n)
+        if (levelBands (n) == b && levelCorr (n) == c) { level = n; isLevel = true; }
+    levelVal.setText (isLevel ? levelName (level) : T ("–"), juce::dontSendNotification);
     const juce::String pk = c == 1 ? T (" korekcja") : c < 5 ? T (" korekcje") : T (" korekcji");
     levelInfo.setText ((b == 1 ? T ("1 pasmo") : juce::String (b) + (b < 5 ? T (" pasma") : T (" pasm"))) + "\n" + juce::String (c) + pk + (isLevel ? juce::String() : T (", własne")), juce::dontSendNotification);
-    info.exercise = isLevel ? T ("Poziom ") + juce::String (level) : T ("Własne");
+    info.exercise = isLevel ? T ("Poziom ") + levelName (level) : T ("Własne");
     const int tm = typeMode();
     info.exerciseSub = juce::String (b) + "/" + juce::String (c) + T (", ±") + juce::String ((int) currentGain()) + " dB";
     (void) tm;
@@ -1482,13 +1573,13 @@ void MainComponent::resized()
     levelInfo.setBounds (g2);
 
     const int gh = 26;
-    auto g3 = group (6 * 23 + 58 + 5 * gh + 5 * 9 + 20);
+    auto g3 = group (6 * 23 + 3 * gh + 12 + 5 * gh + 5 * 9 + 20);
     auto sub = [&] (juce::Label& l, ChoiceGrid& gr, int h)
     {
         l.setBounds (g3.removeFromTop (18)); g3.removeFromTop (5);
         gr.setBounds (g3.removeFromTop (h)); g3.removeFromTop (9);
     };
-    sub (bandsLbl, bandsGrid, 58);
+    sub (bandsLbl, bandsGrid, 3 * gh + 12);
     sub (corrLbl, corrGrid, gh);
     sub (typeLbl, typeGrid, gh);
     sub (gainLbl, gainGrid, gh);
@@ -1496,10 +1587,12 @@ void MainComponent::resized()
     sub (qLbl, qGrid, gh);
     (void) lab;
 
-    auto g4 = group (juce::jmax (60, juce::jmin (104, L.getHeight())));
+    auto g4 = group (104);
     noChangeBtn.setBounds (g4.removeFromTop (28));
     matchBtn.setBounds (g4.removeFromTop (28));
     autoEqBtn.setBounds (g4.removeFromTop (28));
+    if (L.getHeight() > 60) { groups.push_back (L.toFloat()); hintView.setBounds (L); hintView.setVisible (true); }
+    else hintView.setVisible (false);
 
     // main area
     auto m = r.withTrimmedLeft (kSide).reduced (2, 14).withTrimmedRight (12);
@@ -1587,7 +1680,7 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     resultView.setBounds (row1);
 
     m.removeFromTop (14);
-    hint.setBounds (m.removeFromBottom (20));
+    hint.setBounds (m.removeFromBottom (24));
     m.removeFromBottom (4);
     if (toolGrid.isVisible())
     {

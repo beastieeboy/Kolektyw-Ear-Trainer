@@ -12,6 +12,9 @@ namespace sl
 inline juce::String T (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
 juce::String freqName (float f);
 juce::String hzName (float f);
+struct Zone { float lo, hi; juce::String name, what, tip; };
+const std::vector<Zone>& zones();
+const Zone* zoneFor (float f);
 
 class Look : public juce::LookAndFeel_V4
 {
@@ -123,6 +126,7 @@ public:
     int score = -1;
     std::function<void()> onChange;
     std::function<void()> onTooMany;
+    std::function<void (float)> onHover;
 
     void setBands (std::vector<float> f) { freqs = std::move (f); clear(); }
     void clear()
@@ -148,6 +152,14 @@ private:
     int hitIndex (juce::Point<float> p) const;
     int dirFor (float y) const;
     int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0;
+};
+
+class HintView : public juce::Component
+{
+public:
+    float freq = -1.0f;
+    HintView() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
 };
 
 // Question before checking, result (EQ vs TY) after.
@@ -267,6 +279,7 @@ private:
     ListenBox listenBox;
     ResponseView view;
     ResultView resultView;
+    HintView hintView;
     ChoiceGrid toolGrid;
     juce::Label toolLbl, hint;
 

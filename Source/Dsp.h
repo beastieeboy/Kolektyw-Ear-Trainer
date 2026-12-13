@@ -273,6 +273,17 @@ inline std::vector<float> iso31()
 
 // N candidate bands taken from the third-octave grid, spread as far apart as possible.
 // N < 31: evenly over 80 Hz .. 16 kHz (24 thirds); N >= 31: all 31 bands.
+// Bands chosen for learning: start from the most important ones (250 Hz, 1 kHz, 4 kHz) and add the next important ones.
+inline std::vector<float> importantBands (int n)
+{
+    static const float prio[] = { 250, 1000, 4000, 125, 500, 2000, 8000, 80, 630, 3150, 160, 1600, 6300, 315, 12500,
+                                  400, 800, 5000, 200, 1250, 2500, 10000, 63, 100, 50, 16000, 40, 31.5f, 25, 20, 20000 };
+    n = std::max (1, std::min (31, n));
+    std::vector<float> v (prio, prio + n);
+    std::sort (v.begin(), v.end());
+    return v;
+}
+
 inline std::vector<float> spreadBands (int n)
 {
     auto all = iso31();
