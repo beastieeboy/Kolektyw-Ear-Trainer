@@ -220,6 +220,9 @@ public:
     void setListen (Listen l);
     void setLevel (int l);
     void showPage (int p);
+    bool wantsVibrancy() const { return glassBtn.getToggleState(); }
+    void setTranslucent (bool t) { translucent = t; repaint(); }
+    bool translucent = false;
     std::vector<EqMove> taskMoves;
 
     enum Page { PagePlayer = 0, PageExercise = 1, PageTraining = 2, PageStats = 3 };
@@ -265,7 +268,7 @@ private:
     ChoiceGrid sourceGrid;
     juce::TextButton audioBtn;
     juce::Label deviceInfo, routeHelp;
-    juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn;
+    juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn, glassBtn;
 
     // page 2: exercise
     Card levelCard, designCard;

@@ -1,5 +1,10 @@
 #include "MainComponent.h"
 
+namespace sl { bool enableVibrancy (juce::Component&); }
+#if ! JUCE_MAC
+bool sl::enableVibrancy (juce::Component&) { return false; }
+#endif
+
 class EarTrainerApp : public juce::JUCEApplication
 {
 public:
@@ -17,11 +22,15 @@ private:
         Window() : DocumentWindow ("Kolektyw Ear Trainer v" KET_VERSION, sl::col::bg, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new sl::MainComponent (true), true);
+            auto* mc = new sl::MainComponent (true);
+            const bool glass = mc->wantsVibrancy();
+            if (glass) { setBackgroundColour (juce::Colours::transparentBlack); setOpaque (false); }
+            setContentOwned (mc, true);
             setResizable (true, true);
             setResizeLimits (1240, 800, 3000, 2000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
+            if (glass && sl::enableVibrancy (*this)) mc->setTranslucent (true);
             getContentComponent()->grabKeyboardFocus();
         }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }

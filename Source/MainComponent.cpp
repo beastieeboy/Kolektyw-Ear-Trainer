@@ -123,7 +123,7 @@ void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over
     auto r = b.getLocalBounds().toFloat();
     auto sw = r.removeFromLeft (44.0f).withSizeKeepingCentre (38.0f, 22.0f);
     const bool on = b.getToggleState();
-    g.setColour (on ? col::accent : juce::Colours::white.withAlpha (over ? 0.22f : 0.16f));
+    g.setColour (on ? col::accent : juce::Colours::black.withAlpha (over ? 0.16f : 0.11f));
     g.fillRoundedRectangle (sw, 11.0f);
     const float kx = on ? sw.getRight() - 20.0f : sw.getX() + 2.0f;
     g.setColour (juce::Colours::black.withAlpha (0.12f));
@@ -139,7 +139,7 @@ void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over
 void Look::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&)
 {
     auto track = juce::Rectangle<float> ((float) x, y + h * 0.5f - 2.0f, (float) w, 4.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.16f));
+    g.setColour (juce::Colours::black.withAlpha (0.12f));
     g.fillRoundedRectangle (track, 2.0f);
     g.setColour (col::accent);
     g.fillRoundedRectangle (track.withRight (pos), 2.0f);
@@ -207,9 +207,9 @@ void ChoiceGrid::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.14f : 0.07f));
+            g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.95f : 0.6f));
             g.fillRoundedRectangle (c, rad);
-            g.setColour (juce::Colours::white.withAlpha (0.10f));
+            g.setColour (juce::Colours::black.withAlpha (0.08f));
             g.drawRoundedRectangle (c.reduced (0.5f), rad, 1.0f);
         }
         g.setColour (on ? juce::Colours::white : col::text.withAlpha (0.85f));
@@ -333,7 +333,7 @@ void ListenBox::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            g.setColour (juce::Colours::white.withAlpha (0.6f));
             g.fillRoundedRectangle (s, sr);
             g.setColour (en ? cs[i].withAlpha (0.6f) : col::edge);
             g.drawRoundedRectangle (s.reduced (0.75f), sr, 1.5f);
@@ -632,7 +632,7 @@ void BandBoard::paint (juce::Graphics& g)
             const float x0 = juce::jmax (zr.getX(), xFor (z.lo)), x1 = juce::jmin (zr.getRight(), xFor (z.hi));
             auto seg = juce::Rectangle<float> (x0 + 1, zr.getY(), x1 - x0 - 2, zr.getHeight());
             const bool hov = hover >= 0 && zoneFor (freqs[(size_t) hover]) == &z;
-            g.setColour (hov ? col::answer.withAlpha (0.30f) : juce::Colours::white.withAlpha (k % 2 ? 0.05f : 0.09f));
+            g.setColour (hov ? col::answer.withAlpha (0.30f) : juce::Colours::black.withAlpha (k % 2 ? 0.035f : 0.065f));
             g.fillRoundedRectangle (seg, 6.0f);
             g.setColour (hov ? col::text : col::muted);
             g.setFont (juce::FontOptions (12.0f, hov ? juce::Font::bold : juce::Font::plain));
@@ -646,7 +646,7 @@ void BandBoard::paint (juce::Graphics& g)
     {
         const float x = xFor (freqs[(size_t) i]);
         const bool hov = hover == i;
-        g.setColour (hov ? col::answer.withAlpha (0.18f) : juce::Colours::white.withAlpha (0.05f));
+        g.setColour (hov ? col::answer.withAlpha (0.18f) : juce::Colours::black.withAlpha (0.05f));
         g.fillRoundedRectangle (juce::Rectangle<float> (x - 1.5f, a.getY(), 3.0f, a.getHeight()), 1.5f);
         const int tr = truth.empty() ? 0 : truth[(size_t) i];
         const int sv = sel[(size_t) i];
@@ -797,7 +797,7 @@ void HintView::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (14.5f));
     juce::AttributedString as;
     as.append (z->what + "\n", juce::Font (juce::FontOptions (14.5f)), col::text.withAlpha (0.9f));
-    as.append (z->tip, juce::Font (juce::FontOptions (14.5f)), col::answer.brighter (0.2f));
+    as.append (z->tip, juce::Font (juce::FontOptions (14.5f)), col::answer);
     as.setWordWrap (juce::AttributedString::byWord);
     as.setLineSpacing (3.0f);
     as.draw (g, r);
@@ -1000,6 +1000,10 @@ MainComponent::MainComponent (bool openAudio)
     matchBtn.onClick = [this] { engine.loudnessMatch = matchBtn.getToggleState(); saveSettings(); };
     autoEqBtn.setButtonText (T ("Nowe pytanie startuje od EQ"));
     autoEqBtn.onClick = [this] { saveSettings(); };
+    glassBtn.setButtonText (T ("Przenikanie pulpitu (po restarcie)"));
+    glassBtn.onClick = [this] { saveSettings(); };
+    glassBtn.setWantsKeyboardFocus (false);
+    addAndMakeVisible (glassBtn);
     noChangeBtn.setButtonText (T ("Pytania bez zmiany"));
     noChangeBtn.onClick = [this] { saveSettings(); };
     for (auto* b : { &matchBtn, &autoEqBtn, &noChangeBtn }) b->setWantsKeyboardFocus (false);
@@ -1032,7 +1036,7 @@ MainComponent::MainComponent (bool openAudio)
     mk (bandsLbl, "Pasma do wyboru (tercje)"); mk (corrLbl, "Punkty korekcji"); mk (typeLbl, "Filtry");
     mk (gainLbl, "Wielkość zmiany"); mk (dirLbl, "Kierunek"); mk (qLbl, "Szerokość (Q)");
     std::vector<ChoiceGrid::Opt> bo;
-    for (int n = 1; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
+    for (int n = 3; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
     bo.push_back ({ T ("31"), 31 });
     bandsGrid.setOptions (bo, 7);
     std::vector<ChoiceGrid::Opt> co;
@@ -1122,6 +1126,7 @@ MainComponent::MainComponent (bool openAudio)
     matchBtn.setToggleState (props->getBoolValue ("match2", false), juce::dontSendNotification);
     autoEqBtn.setToggleState (props->getBoolValue ("autoEq", false), juce::dontSendNotification);
     noChangeBtn.setToggleState (props->getBoolValue ("noChange", true), juce::dontSendNotification);
+    glassBtn.setToggleState (props->getBoolValue ("vibrancy", true), juce::dontSendNotification);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
     engine.source = sourceGrid.getSelected() - 1;
     engine.loudnessMatch = matchBtn.getToggleState();
@@ -1204,6 +1209,7 @@ void MainComponent::saveSettings()
     props->setValue ("match2", matchBtn.getToggleState());
     props->setValue ("autoEq", autoEqBtn.getToggleState());
     props->setValue ("noChange", noChangeBtn.getToggleState());
+    props->setValue ("vibrancy", glassBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
     props->setValue ("level4", level);
     props->saveIfNeeded();
@@ -1237,7 +1243,7 @@ void MainComponent::timerCallback()
     }
 }
 
-int MainComponent::bandCount() const { return juce::jmax (1, bandsGrid.getSelected()); }
+int MainComponent::bandCount() const { return juce::jmax (3, bandsGrid.getSelected()); }
 int MainComponent::corrCount() const { return juce::jlimit (1, juce::jmax (1, juce::jmin (5, bandCount() - 1)), corrGrid.getSelected()); }
 float MainComponent::currentGain() const { return (float) juce::jmax (3, gainGrid.getSelected()); }
 float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected()) / 10.0f; }
@@ -1492,6 +1498,14 @@ void MainComponent::showAudioSettings()
 
 void MainComponent::paint (juce::Graphics& g)
 {
+    if (translucent)
+    {
+        // the desktop shows through (macOS blur behind the window): just a milky tint
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.42f), 0, 0, juce::Colour (0xffcfe0f7).withAlpha (0.38f), 0, (float) getHeight(), false));
+        g.fillAll();
+    }
+    else
+    {
     if (wall.getWidth() != getWidth() || wall.getHeight() != getHeight())
     {
         wall = juce::Image (juce::Image::RGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
@@ -1506,28 +1520,26 @@ void MainComponent::paint (juce::Graphics& g)
             w.setGradientFill (juce::ColourGradient (c, cx, cy, c.withAlpha (0.0f), cx + rad, cy, true));
             w.fillEllipse (cx - rad, cy - rad, rad * 2, rad * 2);
         };
-        blob (W * 0.82f, H * 0.12f, W * 0.55f, juce::Colour (0xff7cc4ff).withAlpha (0.45f));
-        blob (W * 0.15f, H * 0.95f, W * 0.45f, juce::Colour (0xff2f7bff).withAlpha (0.40f));
-        blob (W * 0.55f, H * 0.55f, W * 0.35f, juce::Colour (0xff1a56c9).withAlpha (0.35f));
-        // soft light sweeps like the Tahoe wallpaper
+        blob (W * 0.82f, H * 0.12f, W * 0.55f, juce::Colours::white.withAlpha (0.7f));
+        blob (W * 0.15f, H * 0.95f, W * 0.45f, juce::Colour (0xff6fa8ff).withAlpha (0.45f));
+        blob (W * 0.55f, H * 0.55f, W * 0.35f, juce::Colour (0xff9fc4ff).withAlpha (0.35f));
         for (int k = 0; k < 3; ++k)
         {
             juce::Path p;
             p.startNewSubPath (-50, H * (0.75f - k * 0.12f));
             p.cubicTo (W * 0.3f, H * (0.35f - k * 0.1f), W * 0.6f, H * (1.05f - k * 0.1f), W + 50, H * (0.2f - k * 0.08f));
-            w.setColour (juce::Colours::white.withAlpha (0.035f + 0.02f * k));
+            w.setColour (juce::Colours::white.withAlpha (0.12f + 0.05f * k));
             w.strokePath (p, juce::PathStrokeType (90.0f - k * 25.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        w.setColour (juce::Colours::black.withAlpha (0.18f));
-        w.fillAll();
     }
     g.drawImageAt (wall, 0, 0);
+    }
 
     auto shadow = [&] (juce::Rectangle<float> r, float rad)
     {
         for (int i = 4; i >= 1; --i)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.06f));
+            g.setColour (juce::Colours::black.withAlpha (0.035f));
             g.fillRoundedRectangle (r.expanded ((float) i * 2.5f).translated (0, (float) i * 2.5f), rad + i * 2.5f);
         }
     };
@@ -1535,9 +1547,9 @@ void MainComponent::paint (juce::Graphics& g)
     glass (g, sidePanel, 24.0f, 1.0f, false);
     for (auto& gr : groups)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.setColour (juce::Colours::white.withAlpha (0.45f));
         g.fillRoundedRectangle (gr, 14.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
         g.drawRoundedRectangle (gr.reduced (0.5f), 14.0f, 1.0f);
     }
     for (juce::Component* c : { (juce::Component*) &listenBox, (juce::Component*) &view, (juce::Component*) &resultView, (juce::Component*) &board })
@@ -1552,19 +1564,19 @@ void MainComponent::resized()
     sidePanel = juce::Rectangle<int> (14, 14, kSide - 28, getHeight() - 28).toFloat();
     groups.clear();
     auto L = sidePanel.toNearestInt().reduced (16, 18);
-    logo.setBounds (L.removeFromTop (70).reduced (6, 0));
-    L.removeFromTop (14);
+    logo.setBounds (L.removeFromTop (62).reduced (6, 0));
+    L.removeFromTop (10);
     auto lab = [&] (juce::Label& l) { l.setBounds (L.removeFromTop (18)); L.removeFromTop (5); };
-    auto group = [&] (int h) { auto gr = L.removeFromTop (h); groups.push_back (gr.toFloat()); L.removeFromTop (12); return gr.reduced (12, 10); };
+    auto group = [&] (int h) { auto gr = L.removeFromTop (h); groups.push_back (gr.toFloat()); L.removeFromTop (10); return gr.reduced (12, 9); };
 
-    auto g1 = group (78);
+    auto g1 = group (70);
     auto srow = g1.removeFromTop (32);
     audioBtn.setBounds (srow.removeFromRight (78));
     srow.removeFromRight (8);
     sourceGrid.setBounds (srow);
     deviceInfo.setBounds (g1);
 
-    auto g2 = group (62);
+    auto g2 = group (58);
     auto step = g2.removeFromLeft (140);
     levelDown.setBounds (step.removeFromLeft (34).withSizeKeepingCentre (34, 34));
     levelUp.setBounds (step.removeFromRight (34).withSizeKeepingCentre (34, 34));
@@ -1573,11 +1585,11 @@ void MainComponent::resized()
     levelInfo.setBounds (g2);
 
     const int gh = 26;
-    auto g3 = group (6 * 23 + 3 * gh + 12 + 5 * gh + 5 * 9 + 20);
+    auto g3 = group (6 * 21 + 3 * gh + 12 + 5 * gh + 5 * 7 + 18);
     auto sub = [&] (juce::Label& l, ChoiceGrid& gr, int h)
     {
-        l.setBounds (g3.removeFromTop (18)); g3.removeFromTop (5);
-        gr.setBounds (g3.removeFromTop (h)); g3.removeFromTop (9);
+        l.setBounds (g3.removeFromTop (17)); g3.removeFromTop (4);
+        gr.setBounds (g3.removeFromTop (h)); g3.removeFromTop (7);
     };
     sub (bandsLbl, bandsGrid, 3 * gh + 12);
     sub (corrLbl, corrGrid, gh);
@@ -1587,10 +1599,8 @@ void MainComponent::resized()
     sub (qLbl, qGrid, gh);
     (void) lab;
 
-    auto g4 = group (104);
-    noChangeBtn.setBounds (g4.removeFromTop (28));
-    matchBtn.setBounds (g4.removeFromTop (28));
-    autoEqBtn.setBounds (g4.removeFromTop (28));
+    auto g4 = group (4 * 28 + 18);
+    for (auto* b : { &noChangeBtn, &matchBtn, &autoEqBtn, &glassBtn }) b->setBounds (g4.removeFromTop (28));
     if (L.getHeight() > 60) { groups.push_back (L.toFloat()); hintView.setBounds (L); hintView.setVisible (true); }
     else hintView.setVisible (false);
 

@@ -6,34 +6,34 @@ namespace sl
 {
 namespace col
 {
-    // Liquid Glass on a deep blue wallpaper (macOS Tahoe feel)
-    const juce::Colour wallTop   { 0xff08142e };
-    const juce::Colour wallMid   { 0xff123a86 };
-    const juce::Colour wallLow   { 0xff0a2259 };
-    const juce::Colour solid     { 0xff16213a };   // opaque panels (popups, dialogs)
-    const juce::Colour side      { 0xff16213a };
-    const juce::Colour side2     { 0x1fffffff };
-    const juce::Colour sideEdge  { 0x26ffffff };
-    const juce::Colour sideText  { 0xeeffffff };
-    const juce::Colour sideMuted { 0x94ffffff };
-    const juce::Colour bg      { 0xff0b1733 };
-    const juce::Colour card    { 0x14ffffff };
-    const juce::Colour card2   { 0x0dffffff };
-    const juce::Colour edge    { 0x24ffffff };
-    const juce::Colour grid    { 0x12ffffff };
-    const juce::Colour gridStrong { 0x38ffffff };
-    const juce::Colour text    { 0xf0ffffff };
-    const juce::Colour muted   { 0x94ffffff };
-    const juce::Colour dim     { 0x4dffffff };
-    const juce::Colour ink     { 0xff0a84ff };   // system blue accent
+    // light Liquid Glass (frosted, macOS Tahoe launcher feel)
+    const juce::Colour wallTop   { 0xffeaf1fb };
+    const juce::Colour wallMid   { 0xffc9dcf6 };
+    const juce::Colour wallLow   { 0xffa9c6ee };
+    const juce::Colour solid     { 0xfff4f6fa };   // opaque panels (popups, dialogs)
+    const juce::Colour side      { 0xfff4f6fa };
+    const juce::Colour side2     { 0x14000000 };
+    const juce::Colour sideEdge  { 0x1f000000 };
+    const juce::Colour sideText  { 0xff1d1d1f };
+    const juce::Colour sideMuted { 0xff6e7480 };
+    const juce::Colour bg      { 0xffe9eef6 };
+    const juce::Colour card    { 0x8cffffff };
+    const juce::Colour card2   { 0x66ffffff };
+    const juce::Colour edge    { 0x1f000000 };
+    const juce::Colour grid    { 0x12000000 };
+    const juce::Colour gridStrong { 0x33000000 };
+    const juce::Colour text    { 0xff1d1d1f };
+    const juce::Colour muted   { 0xff6e7480 };
+    const juce::Colour dim     { 0xffa9afb9 };
+    const juce::Colour ink     { 0xff0a84ff };
     const juce::Colour accent  { 0xff0a84ff };
-    const juce::Colour clean   { 0xff30d158 };
-    const juce::Colour task    { 0xffff9f0a };
-    const juce::Colour answer  { 0xff64b5ff };
+    const juce::Colour clean   { 0xff28b44f };
+    const juce::Colour task    { 0xfff08c00 };
+    const juce::Colour answer  { 0xff1f7cf2 };
     const juce::Colour red     { 0xffff3b30 };
-    const juce::Colour gold    { 0xffe9c54b };
-    const juce::Colour good    { 0xff30d158 };
-    const juce::Colour bad     { 0xffff453a };
+    const juce::Colour gold    { 0xffb98a14 };
+    const juce::Colour good    { 0xff28b44f };
+    const juce::Colour bad     { 0xffe5383b };
 }
 
 // Liquid-glass panel: translucent fill, soft shadow, hairline rim and a specular top highlight.
@@ -47,17 +47,19 @@ inline void glass (juce::Graphics& g, juce::Rectangle<float> r, float rad, float
             g.fillRoundedRectangle (r.expanded ((float) i * 2.0f).translated (0, (float) i * 2.0f), rad + i * 2.0f);
         }
     }
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.15f * strength), r.getX(), r.getY(),
-                                             juce::Colours::white.withAlpha (0.06f * strength), r.getX(), r.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (juce::jmin (1.0f, 0.62f * strength)), r.getX(), r.getY(),
+                                             juce::Colours::white.withAlpha (juce::jmin (1.0f, 0.40f * strength)), r.getX(), r.getBottom(), false));
     g.fillRoundedRectangle (r, rad);
-    g.setColour (juce::Colours::white.withAlpha (0.16f * strength));
+    g.setColour (juce::Colours::white.withAlpha (0.85f));
     g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.06f));
+    g.drawRoundedRectangle (r.reduced (-0.5f), rad + 0.5f, 1.0f);
     // specular rim along the top
     juce::Path top;
     top.addRoundedRectangle (r.reduced (1.0f), rad);
     g.saveState();
     g.reduceClipRegion (r.withHeight (juce::jmin (rad * 1.4f, r.getHeight() * 0.5f)).toNearestInt());
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.45f * strength), r.getCentreX(), r.getY(),
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.9f), r.getCentreX(), r.getY(),
                                              juce::Colours::white.withAlpha (0.0f), r.getCentreX(), r.getY() + rad * 1.4f, false));
     g.strokePath (top, juce::PathStrokeType (1.2f));
     g.restoreState();
@@ -95,6 +97,7 @@ public:
     LogoComponent()
     {
         logo = juce::Drawable::createFromImageData (BinaryData::logo_white_svg, BinaryData::logo_white_svgSize);
+        if (logo != nullptr) logo->replaceColour (juce::Colours::white, col::text);
         setInterceptsMouseClicks (false, false);
     }
     float pulse = 0.0f; // 0..1, follows the signal
