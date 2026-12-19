@@ -13,6 +13,9 @@ namespace sl
 inline juce::String T (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
 juce::String freqName (float f);
 juce::String hzName (float f);
+// piano note nearest to f, Polish naming with sharps (H = B natural), e.g. "A4", "C#6"
+juce::String noteName (float f);
+int noteMidi (float f);
 struct Zone { float lo, hi; juce::String name, what, tip, en, enWhat; };
 const std::vector<Zone>& zones();
 const Zone* zoneFor (float f);
@@ -145,9 +148,11 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent& e) override;
-    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; if (onHover) onHover (-1.0f); repaint(); }
     void toggle (int idx, int dir);
     void setSel (int idx, int dir);
+    void testHover (int i, juce::Point<float> m) { hover = i; mouse = m; repaint(); }   // offline snapshot only
+    juce::Point<float> bandPoint (int i, double db) const { return { xFor (freqs[(size_t) i]), yFor (db) }; }
 private:
     juce::Rectangle<float> plot() const;
     float xFor (double f) const;
@@ -155,6 +160,10 @@ private:
     int hitIndex (juce::Point<float> p) const;
     int dirFor (float y) const;
     int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0;
+    juce::Point<float> mouse;
+    void paintZoneOnPlot (juce::Graphics&, juce::Rectangle<float> a, int focus);
+    void paintPiano (juce::Graphics&, juce::Rectangle<float> r, int focus);
+    void paintTip (juce::Graphics&, int focus);
 };
 
 class HintView : public juce::Component

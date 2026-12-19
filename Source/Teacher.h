@@ -4,6 +4,11 @@
 
 namespace sl
 {
+#if JUCE_MAC
+bool appIsRunning (const juce::String& bundleId);
+juce::String runAppleScript (const juce::String& source, int& errorCode, juce::String& errorText);
+#endif
+
 // ---------------- Teacher mode data ----------------
 struct Student
 {
@@ -303,11 +308,12 @@ public:
         {
             dragging = false;
             const int p = (int) seek.getValue();
-            run ({ "if application \"Spotify\" is running then", "tell application \"Spotify\" to set player position to " + juce::String (p), "end if" });
-            hold = 2;
+            seekTo (p);
+            hold = 1;
         };
         seek.onValueChange = [this] { tPos.setText (fmt ((int) seek.getValue()), juce::dontSendNotification); };
         addAndMakeVisible (seek);
+        track.addMouseListener (this, false);
         startTimer (1000);
     }
     ~SpotifyBar() override { stopTimer(); }
@@ -330,64 +336,96 @@ private:
     juce::OwnedArray<juce::TextButton> btns;
     juce::Label track, tPos, tDur;
     juce::Slider seek;
-    bool dragging = false, busy = false;
+    bool dragging = false;
     int hold = 0;
 
     static juce::String fmt (int s) { return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2); }
 
-    static void run (juce::StringArray script, std::function<void (juce::String)> done = {})
+    // Spotify is driven in-process with NSAppleScript (main thread, a few ms per call),
+    // so macOS asks once for "Kolektyw Ear Trainer -> Spotify" in Automation and errors are shown.
+    bool spotifyCall (const juce::String& body, juce::String& out)
     {
-        juce::Thread::launch ([script, done]
+#if JUCE_MAC
+        if (! appIsRunning ("com.spotify.client")) { showState ("Spotify nie jest uruchomiony", false); return false; }
+        int code = 0; juce::String err;
+        out = runAppleScript (body, code, err);
+        if (code == -1743)
         {
-            juce::StringArray args { "/usr/bin/osascript" };
-            for (auto& l : script) { args.add ("-e"); args.add (l); }
-            juce::ChildProcess p;
-            juce::String out;
-            if (p.start (args)) { out = p.readAllProcessOutput().trim(); p.waitForProcessToFinish (3000); }
-            if (done) juce::MessageManager::callAsync ([done, out] { done (out); });
-        });
+            showState (juce::String (juce::CharPointer_UTF8 ("Brak zgody: kliknij tu \xe2\x86\x92 Prywatno\xc5\x9b\xc4\x87 \xe2\x80\xba Automatyzacja \xe2\x80\xba Spotify")), true);
+            return false;
+        }
+        if (code != 0) { showState ("Spotify: " + (err.isNotEmpty() ? err : juce::String (code)), false); return false; }
+        return true;
+#else
+        juce::ignoreUnused (body, out);
+        return false;
+#endif
+    }
+
+    void showState (const juce::String& t, bool linkToSettings)
+    {
+        needsPermission = linkToSettings;
+        track.setColour (juce::Label::textColourId, linkToSettings ? col::accent : col::muted);
+        if (track.getText() != t) track.setText (t, juce::dontSendNotification);
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (needsPermission && e.eventComponent == &track)
+            juce::URL ("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation").launchInDefaultBrowser();
     }
 
     void command (int i)
     {
-        static const char* cmds[] = { "set player position to (player position - 10)", "previous track", "playpause", "next track", "set player position to (player position + 10)" };
-        run ({ "if application \"Spotify\" is running then", "tell application \"Spotify\" to " + juce::String (cmds[i]), "end if" },
-             [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String) { if (safe) safe->poll(); });
+        static const char* cmds[] = { "set player position to ((player position) - 10)", "previous track", "playpause", "next track", "set player position to ((player position) + 10)" };
+        juce::String out;
+        spotifyCall ("tell application \"Spotify\" to " + juce::String (cmds[i]), out);
+        poll();
+    }
+
+    void seekTo (int seconds)
+    {
+        juce::String out;
+        spotifyCall ("tell application \"Spotify\" to set player position to " + juce::String (seconds), out);
     }
 
     void timerCallback() override
     {
-#if JUCE_MAC
         if (hold > 0) { --hold; return; }
         poll();
-#endif
     }
 
     void poll()
     {
-        if (busy) return;
-        busy = true;
-        run ({ "if application \"Spotify\" is running then",
-               "tell application \"Spotify\" to return ((round (player position)) as string) & \"|\" & ((duration of current track) as string) & \"|\" & (name of current track) & \"|\" & (artist of current track)",
-               "end if" },
-             [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String s)
-             {
-                 if (safe == nullptr) return;
-                 safe->busy = false;
-                 juce::StringArray p; p.addTokens (s, "|", {});
-                 if (p.size() < 4) { safe->track.setText ("Spotify", juce::dontSendNotification); return; }
-                 const int pos = p[0].getIntValue();
-                 const int dur = (int) (p[1].getLargeIntValue() / 1000);
-                 const auto t = p[2] + "  " + p[3];
-                 if (safe->track.getText() != t) safe->track.setText (t, juce::dontSendNotification);
-                 safe->tDur.setText (fmt (dur), juce::dontSendNotification);
-                 if (! safe->dragging && dur > 0)
-                 {
-                     safe->seek.setRange (0.0, (double) dur, 1.0);
-                     safe->seek.setValue (juce::jlimit (0, dur, pos), juce::dontSendNotification);
-                     safe->tPos.setText (fmt (pos), juce::dontSendNotification);
-                 }
-             });
+#if JUCE_MAC
+        juce::String s;
+        if (! spotifyCall ("tell application \"Spotify\" to set {p, d, n, a} to {player position, duration of current track, name of current track, artist of current track}\n"
+                           "return ((p div 1) as string) & \"|\" & ((d div 1000) as string) & \"|\" & n & \"|\" & a", s))
+            return;
+        applyPoll (s);
+#endif
     }
+
+public:
+    // "pos|dur|name|artist", shown as "Artist: Title" (seconds); public for the offline test
+    void applyPoll (const juce::String& s)
+    {
+        juce::StringArray p; p.addTokens (s, "|", {});
+        if (p.size() < 4) { showState ("Spotify: brak utworu", false); return; }
+        const int pos = p[0].getIntValue();
+        const int dur = p[1].getIntValue();
+        showState (p[3] + ": " + p[2], false);
+        tDur.setText (fmt (dur), juce::dontSendNotification);
+        if (! dragging && dur > 0)
+        {
+            seek.setRange (0.0, (double) dur, 1.0);
+            seek.setValue (juce::jlimit (0, dur, pos), juce::dontSendNotification);
+            tPos.setText (fmt (pos), juce::dontSendNotification);
+        }
+    }
+    double seekValue() const { return seek.getValue(); }
+    juce::String trackText() const { return track.getText(); }
+private:
+    bool needsPermission = false;
 };
 } // namespace sl

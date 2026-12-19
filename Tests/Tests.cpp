@@ -114,6 +114,19 @@ int main (int argc, char** argv)
         CHECK (scoreAnswer (250, 9, 250, 9, LowShelf, Bell) == 90, "bell instead of LS = 90 (%d)", scoreAnswer (250, 9, 250, 9, LowShelf, Bell));
     }
 
+    // 6b. piano note names (Polish H = B natural) and the Spotify status line parser
+    {
+        CHECK (noteName (440.0f) == "A4", "440 Hz = %s (A4)", noteName (440.0f).toRawUTF8());
+        CHECK (noteName (1000.0f) == "H5", "1 kHz = %s (H5)", noteName (1000.0f).toRawUTF8());
+        CHECK (noteName (261.6f) == "C4", "261.6 Hz = %s (C4)", noteName (261.6f).toRawUTF8());
+        CHECK (noteName (125.0f) == "H2", "125 Hz = %s (H2)", noteName (125.0f).toRawUTF8());
+        CHECK (noteName (4000.0f) == "H7", "4 kHz = %s (H7)", noteName (4000.0f).toRawUTF8());
+        SpotifyBar sb;
+        sb.applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Wish You Were Here|Pink Floyd")));
+        CHECK (std::abs (sb.seekValue() - 75.0) < 0.01, "seek after poll = %.1f (75)", sb.seekValue());
+        CHECK (sb.trackText().contains ("Pink Floyd"), "track label = %s", sb.trackText().toRawUTF8());
+    }
+
     // 7. UI snapshots
     auto snap = [] (MainComponent& mc, const char* path)
     {
@@ -137,6 +150,7 @@ int main (int argc, char** argv)
         MainComponent m2 (false);
         m2.setLevel (19);
         m2.board.toggle (5, 1);
+        m2.board.testHover (5, m2.board.bandPoint (5, 9.0));
         snap (m2, "/tmp/ket31.png");
         MainComponent m3 (false);
         m3.setLevel (1); m3.board.toggle (0, 1); m3.checkAnswer(); snap (m3, "/tmp/ket1.png");

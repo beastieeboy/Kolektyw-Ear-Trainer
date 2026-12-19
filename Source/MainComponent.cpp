@@ -45,6 +45,15 @@ static int levelCorr (int n)  { return (n - 1) / kSteps + 1; }
 static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % kSteps], levelCorr (n) + 1); }
 static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % kSteps + 1); }
 
+int noteMidi (float f) { return f > 0 ? juce::roundToInt (69.0 + 12.0 * std::log2 (f / 440.0)) : 0; }
+
+juce::String noteName (float f)
+{
+    static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" };
+    const int m = noteMidi (f);
+    return juce::String (nm[((m % 12) + 12) % 12]) + juce::String (m / 12 - 1);
+}
+
 juce::String hzName (float f)
 {
     if (f >= 1000.0f) return freqName (f).dropLastCharacters (1) + " kHz";
@@ -478,7 +487,7 @@ static constexpr float kRange = 13.0f;
 
 juce::Rectangle<float> BandBoard::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (110);
+    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (146);
 }
 
 float BandBoard::xFor (double f) const
@@ -519,7 +528,10 @@ void BandBoard::mouseMove (const juce::MouseEvent& e)
 {
     const int h = locked ? -1 : hitIndex (e.position);
     const int d = h >= 0 ? dirFor (e.position.y) : 0;
+    const bool moved = h >= 0 && e.position.getDistanceFrom (mouse) > 0.5f;
+    mouse = e.position;
     if (h != hover || d != hoverDir) { if (h != hover && onHover) onHover (h >= 0 ? freqs[(size_t) h] : -1.0f); hover = h; hoverDir = d; repaint(); }
+    else if (moved) repaint();
     setMouseCursor (h >= 0 ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
 }
 
@@ -551,6 +563,7 @@ void BandBoard::toggle (int idx, int dir)
 
 void BandBoard::mouseDown (const juce::MouseEvent& e)
 {
+    mouse = e.position;
     dragIdx = locked ? -1 : hitIndex (e.position);
     if (dragIdx < 0) return;
     startSel = sel[(size_t) dragIdx];
@@ -561,6 +574,7 @@ void BandBoard::mouseDown (const juce::MouseEvent& e)
 void BandBoard::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragIdx < 0) return;
+    mouse = e.position;
     setSel (dragIdx, dirFor (e.position.y));
     hover = dragIdx; hoverDir = dirFor (e.position.y);
     repaint();
@@ -650,27 +664,44 @@ void BandBoard::paint (juce::Graphics& g)
         }
     }
 
-    // zone strip with Polish descriptions
+    const int focus = locked ? -1 : (dragIdx >= 0 ? dragIdx : hover);
+    paintZoneOnPlot (g, a, focus);
+
+    // zone pills under the frequencies: lit for the band under the mouse, tinted where you or the task put a correction
     {
-        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 64, a.getWidth(), 40);
-        int k = 0;
+        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 64, a.getWidth(), 36);
+        const Zone* fz = focus >= 0 ? zoneFor (freqs[(size_t) focus]) : nullptr;
         for (auto& z : zones())
         {
+            bool mine = false, theirs = false;
+            for (int i = 0; i < n; ++i)
+                if (zoneFor (freqs[(size_t) i]) == &z)
+                {
+                    mine |= sel[(size_t) i] != 0;
+                    theirs |= ! truth.empty() && truth[(size_t) i] != 0;
+                }
             const float x0 = juce::jmax (zr.getX(), xFor (z.lo)), x1 = juce::jmin (zr.getRight(), xFor (z.hi));
-            auto seg = juce::Rectangle<float> (x0 + 1, zr.getY(), x1 - x0 - 2, zr.getHeight());
-            const bool hov = hover >= 0 && zoneFor (freqs[(size_t) hover]) == &z;
-            g.setColour (hov ? col::answer.withAlpha (0.22f) : juce::Colours::white.withAlpha (k % 2 ? 0.03f : 0.055f));
-            g.fillRoundedRectangle (seg, 6.0f);
-            auto tr = seg.reduced (3, 3);
-            g.setColour (hov ? col::text : col::muted);
+            auto seg = juce::Rectangle<float> (x0 + 1.5f, zr.getY(), x1 - x0 - 3.0f, zr.getHeight());
+            const bool hov = fz == &z;
+            const juce::Colour tint = hov || mine ? (verdict == 0 && ! hov ? col::bad : verdict == 1 && ! hov ? col::good : col::answer) : theirs ? col::task : juce::Colours::white;
+            g.setColour (tint.withAlpha (hov ? 0.30f : mine || theirs ? 0.16f : 0.05f));
+            g.fillRoundedRectangle (seg, seg.getHeight() * 0.5f);
+            if (hov || mine || theirs)
+            {
+                g.setColour (tint.withAlpha (hov ? 0.9f : 0.45f));
+                g.drawRoundedRectangle (seg.reduced (0.5f), seg.getHeight() * 0.5f, hov ? 1.4f : 1.0f);
+            }
+            auto tr = seg.reduced (6, 3);
+            g.setColour (hov ? col::text : mine || theirs ? col::text.withAlpha (0.85f) : col::muted);
             g.setFont (juce::FontOptions (12.0f, hov ? juce::Font::bold : juce::Font::plain));
-            g.drawFittedText (z.name, tr.removeFromTop (tr.getHeight() * 0.52f).toNearestInt(), juce::Justification::centredBottom, 1, 0.6f);
-            g.setColour (hov ? col::text.withAlpha (0.8f) : col::dim);
+            g.drawFittedText (z.name, tr.removeFromTop (tr.getHeight() * 0.54f).toNearestInt(), juce::Justification::centredBottom, 1, 0.6f);
+            g.setColour (hov ? col::text.withAlpha (0.75f) : col::dim);
             g.setFont (juce::FontOptions (10.5f));
             g.drawFittedText (z.en, tr.toNearestInt(), juce::Justification::centredTop, 1, 0.6f);
-            ++k;
         }
     }
+
+    paintPiano (g, juce::Rectangle<float> (a.getX(), a.getBottom() + 108, a.getWidth(), 32), focus);
 
     // candidate band guides + labels; labels go into two staggered rows when bands are dense
     float minGap = 1e9f;
@@ -834,6 +865,163 @@ void BandBoard::paint (juce::Graphics& g)
             g.strokePath (mk, juce::PathStrokeType (2.6f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
         }
     }
+
+    paintTip (g, focus);
+}
+
+// the frequency range of the hovered band's zone, lit on the graph itself
+void BandBoard::paintZoneOnPlot (juce::Graphics& g, juce::Rectangle<float> a, int focus)
+{
+    const Zone* z = focus >= 0 ? zoneFor (freqs[(size_t) focus]) : nullptr;
+    if (z == nullptr) return;
+    const float x0 = juce::jmax (a.getX(), xFor (z->lo)), x1 = juce::jmin (a.getRight(), xFor (z->hi));
+    g.setGradientFill (juce::ColourGradient (col::answer.withAlpha (0.11f), 0, a.getY(), col::answer.withAlpha (0.03f), 0, a.getBottom(), false));
+    g.fillRect (juce::Rectangle<float> (x0, a.getY(), x1 - x0, a.getHeight()));
+    g.setColour (col::answer.withAlpha (0.45f));
+    float dash[] = { 3.0f, 4.0f };
+    for (float x : { x0, x1 })
+        g.drawDashedLine (juce::Line<float> (x, a.getY(), x, a.getBottom()), dash, 2, 1.0f);
+
+    // range pill at the bottom of the graph, inside the zone
+    const auto range = hzName (z->lo) + T (" – ") + hzName (z->hi);
+    const juce::Font fb (juce::FontOptions (13.5f, juce::Font::bold)), fr (juce::FontOptions (12.5f));
+    const float w1 = juce::GlyphArrangement::getStringWidth (fb, z->name), w2 = juce::GlyphArrangement::getStringWidth (fr, range);
+    const float w = w1 + w2 + 48.0f;
+    auto pill = juce::Rectangle<float> (w, 26.0f).withCentre ({ juce::jlimit (a.getX() + w * 0.5f, a.getRight() - w * 0.5f, (x0 + x1) * 0.5f), yFor (-11.2) });
+    g.setColour (col::bg.withAlpha (0.85f));
+    g.fillRoundedRectangle (pill, 13.0f);
+    g.setColour (col::answer.withAlpha (0.22f));
+    g.fillRoundedRectangle (pill, 13.0f);
+    g.setColour (col::answer.withAlpha (0.8f));
+    g.drawRoundedRectangle (pill.reduced (0.5f), 13.0f, 1.2f);
+    auto t = pill.reduced (12, 0);
+    g.setColour (col::text);
+    g.setFont (fb);
+    g.drawText (z->name, t.removeFromLeft (w1 + 6), juce::Justification::centredLeft, false);
+    t.removeFromLeft (10);
+    g.setColour (col::answer);
+    g.setFont (fr);
+    g.drawText (range, t, juce::Justification::centredLeft, false);
+}
+
+// piano keyboard on the same log-frequency axis as the graph: each band sits above its key
+void BandBoard::paintPiano (juce::Graphics& g, juce::Rectangle<float> r, int focus)
+{
+    auto edge = [] (int midi) { return 440.0 * std::pow (2.0, (midi - 69 - 0.5) / 12.0); };   // lower edge of a semitone
+    const int lo = 21, hi = 108;   // A0 .. C8
+    std::vector<int> lit (128, 0); // 1 answer, 2 task, 3 hit, 4 focus
+    for (size_t i = 0; i < freqs.size(); ++i)
+    {
+        const int m = juce::jlimit (0, 127, noteMidi (freqs[i]));
+        const int tr = truth.empty() ? 0 : truth[i];
+        const bool hit = tr != 0 && sel[i] == tr && selType[i] == truthType[i];
+        if (hit) lit[(size_t) m] = 3;
+        else if (sel[i] != 0) lit[(size_t) m] = juce::jmax (lit[(size_t) m], 1);
+        else if (tr != 0) lit[(size_t) m] = juce::jmax (lit[(size_t) m], 2);
+    }
+    const int fm = focus >= 0 ? noteMidi (freqs[(size_t) focus]) : -1;
+    auto litCol = [&] (int m) -> juce::Colour
+    {
+        if (m == fm) return col::answer;
+        switch (lit[(size_t) juce::jlimit (0, 127, m)])
+        {
+            case 1: return verdict == 0 ? col::bad : col::answer.withAlpha (0.75f);
+            case 2: return col::task;
+            case 3: return col::good;
+            default: return {};
+        }
+    };
+    const bool isBlack[] = { false, true, false, true, false, false, true, false, true, false, true, false };
+    const float kx0 = juce::jmax (r.getX(), xFor (edge (lo))), kx1 = juce::jmin (r.getRight(), xFor (edge (hi + 1)));
+
+    // white keys: 7 per octave, laid out evenly inside each octave (C lower edge .. next C lower edge)
+    juce::Rectangle<float> keysArea (kx0, r.getY(), kx1 - kx0, r.getHeight());
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.fillRoundedRectangle (keysArea.expanded (2, 2), 5.0f);
+    static const int whiteIdx[] = { 0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6 };
+    auto whiteRect = [&] (int m)
+    {
+        const int c = m - ((m % 12) + 12) % 12;
+        const float o0 = xFor (edge (c)), o1 = xFor (edge (c + 12));
+        const float kw = (o1 - o0) / 7.0f;
+        return juce::Rectangle<float> (o0 + kw * whiteIdx[m % 12], r.getY(), kw, r.getHeight());
+    };
+    for (int m = lo; m <= hi; ++m)
+    {
+        if (isBlack[m % 12]) continue;
+        auto k = whiteRect (m).getIntersection (keysArea).reduced (0.5f, 0);
+        const auto lc = litCol (m);
+        g.setColour (lc.isTransparent() ? juce::Colour (0xffd9d6cf) : lc);
+        g.fillRoundedRectangle (k.withTrimmedTop (-2.0f), 2.0f);
+        if (m % 12 == 0)
+        {
+            g.setColour (lc.isTransparent() ? juce::Colour (0xff6b6760) : col::onAccent);
+            g.setFont (juce::FontOptions (8.5f, juce::Font::bold));
+            g.drawText ("C" + juce::String (m / 12 - 1), k.withTrimmedTop (k.getHeight() - 11), juce::Justification::centred);
+        }
+    }
+    for (int m = lo; m <= hi; ++m)
+    {
+        if (! isBlack[m % 12]) continue;
+        const float kw = whiteRect (m - 1).getWidth();
+        const float x = whiteRect (m - 1).getRight();
+        auto k = juce::Rectangle<float> (kw * 0.62f, r.getHeight() * 0.6f).withCentre ({ x, r.getY() + r.getHeight() * 0.3f });
+        const auto lc = litCol (m);
+        g.setColour (lc.isTransparent() ? juce::Colour (0xff1d1c1b) : lc);
+        g.fillRoundedRectangle (k, 1.5f);
+    }
+    // above the top key the piano ends; say so instead of drawing keys that do not exist
+    if (kx1 < r.getRight() - 40)
+    {
+        g.setColour (col::dim);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawFittedText (T ("koniec klawiatury fortepianu (C8, 4,2 kHz)"), juce::Rectangle<float> (kx1 + 10, r.getY(), r.getRight() - kx1 - 10, r.getHeight()).toNearestInt(), juce::Justification::centredLeft, 2, 0.8f);
+    }
+    // the focused band's key gets a tick from the frequency pill
+    if (fm >= 0)
+    {
+        const float x = xFor (freqs[(size_t) focus]);
+        g.setColour (col::answer.withAlpha (0.7f));
+        g.drawVerticalLine ((int) x, r.getY() - 6, r.getY());
+    }
+}
+
+// frequency + piano note next to the mouse while you point at or drag a band
+void BandBoard::paintTip (juce::Graphics& g, int focus)
+{
+    if (focus < 0) return;
+    const float f = freqs[(size_t) focus];
+    const int sv = sel[(size_t) focus];
+    const juce::String a = hzName (f);
+    const juce::String b = noteName (f) + (noteMidi (f) > 108 ? T (" (ponad fortepianem)") : juce::String());
+    const juce::String c = sv != 0 ? (sv > 0 ? "+" : T ("−")) + juce::String (juce::roundToInt (gainDb)) + " dB" : juce::String();
+    const juce::Font fa (juce::FontOptions (17.0f, juce::Font::bold)), fb (juce::FontOptions (14.0f, juce::Font::bold));
+    const float wa = juce::GlyphArrangement::getStringWidth (fa, a), wb = juce::GlyphArrangement::getStringWidth (fb, b), wc = c.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (fb, c) + 14.0f;
+    const float w = wa + wb + wc + 52.0f, h = 32.0f;
+    const float x = xFor (f);
+    auto r = juce::Rectangle<float> (w, h).withPosition (x + 16.0f, mouse.y - h - 12.0f);
+    if (r.getRight() > getWidth() - 6.0f) r.setX (x - 16.0f - w);
+    r.setY (juce::jlimit (plot().getY() - 4.0f, plot().getBottom() - h, r.getY()));
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRoundedRectangle (r.translated (0, 3), h * 0.5f);
+    g.setColour (col::bg.brighter (0.12f));
+    g.fillRoundedRectangle (r, h * 0.5f);
+    g.setColour (col::answer.withAlpha (0.7f));
+    g.drawRoundedRectangle (r.reduced (0.5f), h * 0.5f, 1.2f);
+    auto t = r.reduced (14, 0);
+    g.setColour (col::text);
+    g.setFont (fa);
+    g.drawText (a, t.removeFromLeft (wa + 6), juce::Justification::centredLeft, false);
+    t.removeFromLeft (10);
+    g.setColour (col::answer);
+    g.setFont (fb);
+    g.drawText (b, t.removeFromLeft (wb + 6), juce::Justification::centredLeft, false);
+    if (c.isNotEmpty())
+    {
+        t.removeFromLeft (10);
+        g.setColour (sv > 0 ? col::text : col::muted);
+        g.drawText (c, t, juce::Justification::centredLeft, false);
+    }
 }
 
 // ---------------- HintView ----------------
@@ -861,6 +1049,8 @@ void HintView::paint (juce::Graphics& g)
     g.setColour (col::muted);
     g.setFont (juce::FontOptions (13.0f));
     g.drawText (juce::String ((int) z->lo) + T ("–") + (z->hi >= 1000 ? juce::String (z->hi / 1000.0f, 1).replaceCharacter ('.', ',') + " kHz" : juce::String ((int) z->hi) + " Hz"), r.removeFromTop (18), juce::Justification::centredLeft);
+    g.setColour (col::muted);
+    g.drawText (T ("Nuta na fortepianie: ") + noteName (freq) + (noteMidi (freq) > 108 ? T (" (ponad klawiaturą)") : juce::String()), r.removeFromTop (18), juce::Justification::centredLeft);
     r.removeFromTop (6);
     g.setColour (col::text.withAlpha (0.9f));
     g.setFont (juce::FontOptions (14.5f));
