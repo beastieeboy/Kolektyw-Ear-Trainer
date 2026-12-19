@@ -12,7 +12,7 @@ namespace sl
 inline juce::String T (const char* utf8) { return juce::String (juce::CharPointer_UTF8 (utf8)); }
 juce::String freqName (float f);
 juce::String hzName (float f);
-struct Zone { float lo, hi; juce::String name, what, tip; };
+struct Zone { float lo, hi; juce::String name, what, tip, en, enWhat; };
 const std::vector<Zone>& zones();
 const Zone* zoneFor (float f);
 
@@ -124,6 +124,8 @@ public:
     std::vector<EqMove> task;
     bool showTask = false, noChange = false;
     int score = -1;
+    int listen = 1;            // what you hear: 0 clean, 1 EQ (task), 2 my answer
+    int verdict = -1;          // after check: 1 correct, 0 wrong
     std::function<void()> onChange;
     std::function<void()> onTooMany;
     std::function<void (float)> onHover;
@@ -133,7 +135,7 @@ public:
     {
         const auto n = freqs.size();
         sel.assign (n, 0); selType.assign (n, 0); truthType.assign (n, 0); truth.assign (n, 0); pts.assign (n, -1); pairCol.assign (n, -1);
-        locked = false; showTask = false; noChange = false; score = -1; task.clear(); repaint();
+        locked = false; showTask = false; noChange = false; score = -1; verdict = -1; task.clear(); repaint();
     }
     int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
     std::vector<EqMove> answerMoves() const;
@@ -261,6 +263,15 @@ private:
     InfoBar info;
     Meter inMeter;
     juce::Slider outGain;
+    juce::ComboBox outBox;
+    juce::Label outDevLbl;
+    juce::String lastSys;
+    juce::StringArray outNames;
+    juce::String outChoice;       // "" = system default output
+    int outPoll = 0;
+    void refreshOutputs (bool force);
+    void applyOutput();
+    juce::String systemOutput (juce::AudioIODeviceType*) const;
     juce::Label outLbl, inLbl, keysLbl;
 
     // page 1: player
@@ -294,7 +305,7 @@ private:
     std::vector<juce::Component*> pages[4];
     std::vector<juce::Component*> unused;
     juce::Image wall;
-    juce::Rectangle<float> sidePanel, ioPill;
+    juce::Rectangle<float> sidePanel, ioPill, outPill;
     std::vector<juce::Rectangle<float>> groups;
 
     std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };

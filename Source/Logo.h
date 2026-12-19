@@ -6,34 +6,35 @@ namespace sl
 {
 namespace col
 {
-    // light Liquid Glass (frosted, macOS Tahoe launcher feel)
-    const juce::Colour wallTop   { 0xffeaf1fb };
-    const juce::Colour wallMid   { 0xffc9dcf6 };
-    const juce::Colour wallLow   { 0xffa9c6ee };
-    const juce::Colour solid     { 0xfff4f6fa };   // opaque panels (popups, dialogs)
-    const juce::Colour side      { 0xfff4f6fa };
-    const juce::Colour side2     { 0x14000000 };
-    const juce::Colour sideEdge  { 0x1f000000 };
-    const juce::Colour sideText  { 0xff1d1d1f };
-    const juce::Colour sideMuted { 0xff6e7480 };
-    const juce::Colour bg      { 0xffe9eef6 };
-    const juce::Colour card    { 0x8cffffff };
-    const juce::Colour card2   { 0x66ffffff };
-    const juce::Colour edge    { 0x1f000000 };
-    const juce::Colour grid    { 0x12000000 };
-    const juce::Colour gridStrong { 0x33000000 };
-    const juce::Colour text    { 0xff1d1d1f };
-    const juce::Colour muted   { 0xff6e7480 };
-    const juce::Colour dim     { 0xffa9afb9 };
-    const juce::Colour ink     { 0xff0a84ff };
-    const juce::Colour accent  { 0xff0a84ff };
-    const juce::Colour clean   { 0xff28b44f };
+    // dark macOS (graphite, neutral greys, no blue)
+    const juce::Colour wallTop   { 0xff26272b };
+    const juce::Colour wallMid   { 0xff1d1e21 };
+    const juce::Colour wallLow   { 0xff151618 };
+    const juce::Colour solid     { 0xff2a2b2f };   // opaque panels (popups, dialogs)
+    const juce::Colour side      { 0xff2a2b2f };
+    const juce::Colour side2     { 0x14ffffff };
+    const juce::Colour sideEdge  { 0x24ffffff };
+    const juce::Colour sideText  { 0xffececef };
+    const juce::Colour sideMuted { 0xff9a9ca3 };
+    const juce::Colour bg      { 0xff1c1d20 };
+    const juce::Colour card    { 0x14ffffff };
+    const juce::Colour card2   { 0x0dffffff };
+    const juce::Colour edge    { 0x1fffffff };
+    const juce::Colour grid    { 0x12ffffff };
+    const juce::Colour gridStrong { 0x30ffffff };
+    const juce::Colour text    { 0xffececef };
+    const juce::Colour muted   { 0xff9a9ca3 };
+    const juce::Colour dim     { 0xff5f6168 };
+    const juce::Colour ink     { 0xffe9c54b };
+    const juce::Colour accent  { 0xffe9c54b };   // Kolektyw gold
+    const juce::Colour clean   { 0xffd8d9dd };
     const juce::Colour task    { 0xfff08c00 };
-    const juce::Colour answer  { 0xff1f7cf2 };
+    const juce::Colour answer  { 0xffe9c54b };
     const juce::Colour red     { 0xffff3b30 };
-    const juce::Colour gold    { 0xffb98a14 };
-    const juce::Colour good    { 0xff28b44f };
-    const juce::Colour bad     { 0xffe5383b };
+    const juce::Colour gold    { 0xffe9c54b };
+    const juce::Colour good    { 0xff32d74b };
+    const juce::Colour bad     { 0xffff453a };
+    const juce::Colour onAccent { 0xff1a1a1c };  // text on gold
 }
 
 // Liquid-glass panel: translucent fill, soft shadow, hairline rim and a specular top highlight.
@@ -43,23 +44,23 @@ inline void glass (juce::Graphics& g, juce::Rectangle<float> r, float rad, float
     {
         for (int i = 3; i >= 1; --i)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.07f * strength));
+            g.setColour (juce::Colours::black.withAlpha (0.16f * strength));
             g.fillRoundedRectangle (r.expanded ((float) i * 2.0f).translated (0, (float) i * 2.0f), rad + i * 2.0f);
         }
     }
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (juce::jmin (1.0f, 0.62f * strength)), r.getX(), r.getY(),
-                                             juce::Colours::white.withAlpha (juce::jmin (1.0f, 0.40f * strength)), r.getX(), r.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.075f * strength), r.getX(), r.getY(),
+                                             juce::Colours::white.withAlpha (0.040f * strength), r.getX(), r.getBottom(), false));
     g.fillRoundedRectangle (r, rad);
-    g.setColour (juce::Colours::white.withAlpha (0.85f));
+    g.setColour (juce::Colours::white.withAlpha (0.10f));
     g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.06f));
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.drawRoundedRectangle (r.reduced (-0.5f), rad + 0.5f, 1.0f);
     // specular rim along the top
     juce::Path top;
     top.addRoundedRectangle (r.reduced (1.0f), rad);
     g.saveState();
     g.reduceClipRegion (r.withHeight (juce::jmin (rad * 1.4f, r.getHeight() * 0.5f)).toNearestInt());
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.9f), r.getCentreX(), r.getY(),
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.22f), r.getCentreX(), r.getY(),
                                              juce::Colours::white.withAlpha (0.0f), r.getCentreX(), r.getY() + rad * 1.4f, false));
     g.strokePath (top, juce::PathStrokeType (1.2f));
     g.restoreState();
@@ -97,10 +98,11 @@ public:
     LogoComponent()
     {
         logo = juce::Drawable::createFromImageData (BinaryData::logo_white_svg, BinaryData::logo_white_svgSize);
-        if (logo != nullptr) logo->replaceColour (juce::Colours::white, col::text);
         setInterceptsMouseClicks (false, false);
     }
     float pulse = 0.0f; // 0..1, follows the signal
+    juce::Image glowImg;
+    juce::Rectangle<int> glowKey;
 
     void paint (juce::Graphics& g) override
     {
@@ -111,6 +113,7 @@ public:
             const float h = juce::jmin (top.getHeight(), top.getWidth() * 84.0f / 612.0f);
             const float w = h * 612.0f / 84.0f;
             auto area = juce::Rectangle<float> (top.getX(), top.getCentreY() - h * 0.5f, w, h);
+            drawGlow (g, area);
             logo->drawWithin (g, area, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid, 1.0f);
             const float sx = w / 612.0f, sy = h / 84.0f;
             glowDot (g, { area.getX() + 255.6f * sx, area.getY() + 38.2f * sy }, 9.6f * sx, 0.55f + 0.45f * pulse);
@@ -122,6 +125,38 @@ public:
         g.setColour (col::sideMuted);
         g.setFont (juce::FontOptions (r.getHeight() * 0.80f, juce::Font::bold).withKerningFactor (0.08f));
         g.drawText ("v" + juce::String (KET_VERSION), r.translated (1.0f, 0.0f), juce::Justification::centredLeft);
+    }
+
+    // Soft white halo behind the brand mark (blurred copy, cached per size).
+    void drawGlow (juce::Graphics& g, juce::Rectangle<float> area)
+    {
+        const int pad = 18;
+        const auto key = area.toNearestInt();
+        if (glowImg.isNull() || key != glowKey)
+        {
+            glowKey = key;
+            juce::Image img (juce::Image::ARGB, key.getWidth() + pad * 2, key.getHeight() + pad * 2, true);
+            {
+                juce::Graphics ig (img);
+                logo->drawWithin (ig, juce::Rectangle<float> ((float) pad, (float) pad, area.getWidth(), area.getHeight()),
+                                  juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid, 1.0f);
+            }
+            juce::Image out (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
+            juce::ImageConvolutionKernel k (15);
+            k.createGaussianBlur (5.0f);
+            k.applyToImage (out, img, img.getBounds());
+            juce::Image out2 (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
+            juce::ImageConvolutionKernel k2 (31);
+            k2.createGaussianBlur (12.0f);
+            k2.applyToImage (out2, img, img.getBounds());
+            glowImg = juce::Image (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
+            juce::Graphics gg (glowImg);
+            gg.setOpacity (0.9f);  gg.drawImageAt (out2, 0, 0);
+            gg.setOpacity (0.75f); gg.drawImageAt (out, 0, 0);
+        }
+        g.setOpacity (0.85f);
+        g.drawImageAt (glowImg, key.getX() - pad, key.getY() - pad);
+        g.setOpacity (1.0f);
     }
 
     // App icon: graphite tile, ((●)) mark and a gold EQ bell.

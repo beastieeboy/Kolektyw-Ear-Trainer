@@ -17,10 +17,10 @@ bool enableVibrancy (juce::Component& window)
     [win setTitlebarAppearsTransparent: YES];
 
     NSVisualEffectView* fx = [[NSVisualEffectView alloc] initWithFrame: [view frame]];
-    [fx setMaterial: NSVisualEffectMaterialHUDWindow];
+    [fx setMaterial: NSVisualEffectMaterialUnderWindowBackground];
     [fx setBlendingMode: NSVisualEffectBlendingModeBehindWindow];
     [fx setState: NSVisualEffectStateActive];
-    [fx setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
+    [fx setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua]];
     [fx setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
 
     [view retain];

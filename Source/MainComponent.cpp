@@ -18,16 +18,16 @@ juce::String freqName (float f)
 const std::vector<Zone>& zones()
 {
     static const std::vector<Zone> z = {
-        { 20,    60,    T ("Dudnienie"),         T ("Czujesz bardziej niż słyszysz: drżenie, wiatr, kroki po scenie."),          T ("Za dużo: buczy i zjada zapas mocy. Za mało: brak fundamentu.") },
-        { 60,    120,   T ("Uderzenie"),         T ("Klatka piersiowa stopy i basu, punch."),                                   T ("Za dużo: dudni i rozmywa. Za mało: stopa bez uderzenia.") },
-        { 120,   250,   T ("Dół i pełnia"),      T ("Ciało gitar, werbla i męskiego wokalu."),                                   T ("Za dużo: bumiaste, ciężkie. Za mało: cienko.") },
-        { 250,   500,   T ("Ciepło i muł"),      T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),                    T ("Za dużo: zamulone, mętne. Za mało: zimno, pusto.") },
-        { 500,   1000,  T ("Nosowość, pudło"),   T ("Pudełkowy, nosowy charakter, środek wokalu."),                             T ("Za dużo: jak z kartonu. Za mało: wydrążone środki.") },
-        { 1000,  2000,  T ("Twarde środki"),     T ("Klakson, telefon, czytelność gitar i wokalu."),                            T ("Za dużo: tanio, blaszanie. Za mało: wokal chowa się w miksie.") },
-        { 2000,  4000,  T ("Atak i chrupkość"),  T ("Atak werbla, kostka na strunach, zrozumiałość mowy."),                      T ("Za dużo: twardo, męczy ucho. Za mało: brak ataku.") },
-        { 4000,  6500,  T ("Obecność, kontur"),  T ("Wokal blisko słuchacza, definicja instrumentów."),                          T ("Za dużo: kłuje, agresywnie. Za mało: daleko, matowo.") },
-        { 6500,  10000, T ("Sybilanty, ostrość"),T ("Syczące s i sz, talerze, blask."),                                         T ("Za dużo: syczy i tnie. Za mało: głucho.") },
-        { 10000, 20000, T ("Powietrze"),         T ("Przestrzeń, oddech, połysk na górze."),                                    T ("Za dużo: szkliście, szum. Za mało: brak powietrza.") } };
+        { 20,    60,    T ("Dudnienie"),         T ("Czujesz bardziej niż słyszysz: drżenie, wiatr, kroki po scenie."),          T ("Za dużo: buczy i zjada zapas mocy. Za mało: brak fundamentu.") , "Rumble", "Felt more than heard: stage rumble, wind, footsteps." },
+        { 60,    120,   T ("Uderzenie"),         T ("Klatka piersiowa stopy i basu, punch."),                                   T ("Za dużo: dudni i rozmywa. Za mało: stopa bez uderzenia.") , "Thump / Punch", "Chest of the kick and bass, the punch." },
+        { 120,   250,   T ("Dół i pełnia"),      T ("Ciało gitar, werbla i męskiego wokalu."),                                   T ("Za dużo: bumiaste, ciężkie. Za mało: cienko.") , "Bottom / Fullness", "Body of guitars, snare and male vocals." },
+        { 250,   500,   T ("Ciepło i muł"),      T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),                    T ("Za dużo: zamulone, mętne. Za mało: zimno, pusto.") , "Warmth / Mud", "Warmth of instruments, but also the usual mud in a mix." },
+        { 500,   1000,  T ("Nosowość, pudło"),   T ("Pudełkowy, nosowy charakter, środek wokalu."),                             T ("Za dużo: jak z kartonu. Za mało: wydrążone środki.") , "Honk / Boxy", "Boxy, nasal character, the middle of the vocal." },
+        { 1000,  2000,  T ("Twarde środki"),     T ("Klakson, telefon, czytelność gitar i wokalu."),                            T ("Za dużo: tanio, blaszanie. Za mało: wokal chowa się w miksie.") , "Whack / Tinny", "Horn, telephone, clarity of guitars and vocals." },
+        { 2000,  4000,  T ("Atak i chrupkość"),  T ("Atak werbla, kostka na strunach, zrozumiałość mowy."),                      T ("Za dużo: twardo, męczy ucho. Za mało: brak ataku.") , "Crunch / Attack", "Snare crack, pick on strings, speech intelligibility." },
+        { 4000,  6500,  T ("Obecność, kontur"),  T ("Wokal blisko słuchacza, definicja instrumentów."),                          T ("Za dużo: kłuje, agresywnie. Za mało: daleko, matowo.") , "Presence / Definition", "Vocal close to the listener, instrument definition." },
+        { 6500,  10000, T ("Sybilanty, ostrość"),T ("Syczące s i sz, talerze, blask."),                                         T ("Za dużo: syczy i tnie. Za mało: głucho.") , "Sibilance / Edge", "Hissing s and sh, cymbals, sparkle." },
+        { 10000, 20000, T ("Powietrze"),         T ("Przestrzeń, oddech, połysk na górze."),                                    T ("Za dużo: szkliście, szum. Za mało: brak powietrza.") , "Air", "Space, breath, top-end sheen." } };
     return z;
 }
 
@@ -37,9 +37,10 @@ const Zone* zoneFor (float f)
     return f >= 20000 ? &zones().back() : &zones().front();
 }
 
-// Level number n (1..50) -> "C.S": C correction points (1..5), S band set (1..10)
-static const int kBandSteps[10] = { 3, 4, 5, 6, 8, 10, 12, 15, 20, 31 };
-static int levelCorr (int n)  { return (n - 1) / 10 + 1; }
+// Level number n (1..30) -> "C.S": C correction points (3..5), S band set (1..10)
+static constexpr int kLevels = 30;
+static const int kBandSteps[10] = { 4, 5, 6, 7, 8, 10, 12, 15, 20, 31 };
+static int levelCorr (int n)  { return (n - 1) / 10 + 3; }
 static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % 10], levelCorr (n) + 1); }
 static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % 10 + 1); }
 
@@ -63,11 +64,11 @@ Look::Look()
     setColour (juce::PopupMenu::backgroundColourId, col::solid);
     setColour (juce::PopupMenu::textColourId, col::text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, col::ink);
-    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+    setColour (juce::PopupMenu::highlightedTextColourId, col::onAccent);
     setColour (juce::TextButton::buttonColourId, col::card);
     setColour (juce::TextButton::buttonOnColourId, col::ink);
     setColour (juce::TextButton::textColourOffId, col::text);
-    setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    setColour (juce::TextButton::textColourOnId, col::onAccent);
     setColour (juce::ToggleButton::textColourId, col::text);
     setColour (juce::Slider::textBoxTextColourId, col::text);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -76,6 +77,9 @@ Look::Look()
     setColour (juce::ComboBox::backgroundColourId, col::solid);
     setColour (juce::ComboBox::textColourId, col::text);
     setColour (juce::ComboBox::outlineColourId, col::edge);
+    setColour (juce::ComboBox::arrowColourId, col::muted);
+    setColour (juce::TooltipWindow::backgroundColourId, col::solid);
+    setColour (juce::TooltipWindow::textColourId, col::text);
     setColour (juce::ListBox::backgroundColourId, col::solid);
 }
 
@@ -105,7 +109,7 @@ void Look::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     const bool solid = (bool) b.getProperties().getWithDefault ("solid", false);
     const bool dark = (bool) b.getProperties().getWithDefault ("dark", false);
-    juce::Colour tc = solid || b.getToggleState() ? juce::Colours::white : (dark ? col::sideText : b.findColour (juce::TextButton::textColourOffId));
+    juce::Colour tc = solid || b.getToggleState() ? col::onAccent : (dark ? col::sideText : b.findColour (juce::TextButton::textColourOffId));
     if (! b.isEnabled()) tc = col::dim;
     g.setColour (tc);
     g.setFont (getTextButtonFont (b, b.getHeight()));
@@ -123,7 +127,7 @@ void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over
     auto r = b.getLocalBounds().toFloat();
     auto sw = r.removeFromLeft (44.0f).withSizeKeepingCentre (38.0f, 22.0f);
     const bool on = b.getToggleState();
-    g.setColour (on ? col::accent : juce::Colours::black.withAlpha (over ? 0.16f : 0.11f));
+    g.setColour (on ? col::accent : juce::Colours::white.withAlpha (over ? 0.22f : 0.15f));
     g.fillRoundedRectangle (sw, 11.0f);
     const float kx = on ? sw.getRight() - 20.0f : sw.getX() + 2.0f;
     g.setColour (juce::Colours::black.withAlpha (0.12f));
@@ -139,13 +143,13 @@ void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over
 void Look::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&)
 {
     auto track = juce::Rectangle<float> ((float) x, y + h * 0.5f - 2.0f, (float) w, 4.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.12f));
+    g.setColour (juce::Colours::white.withAlpha (0.14f));
     g.fillRoundedRectangle (track, 2.0f);
     g.setColour (col::accent);
     g.fillRoundedRectangle (track.withRight (pos), 2.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.15f));
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillEllipse (pos - 7.5f, track.getCentreY() - 6.5f, 15.0f, 15.0f);
-    g.setColour (juce::Colours::white);
+    g.setColour (juce::Colour (0xffe6e6ea));
     g.fillEllipse (pos - 7.5f, track.getCentreY() - 7.5f, 15.0f, 15.0f);
     g.setColour (col::gridStrong);
     g.drawEllipse (pos - 7.5f, track.getCentreY() - 7.5f, 15.0f, 15.0f, 1.0f);
@@ -202,17 +206,17 @@ void ChoiceGrid::paint (juce::Graphics& g)
         {
             g.setGradientFill (juce::ColourGradient (accent.brighter (0.25f), c.getX(), c.getY(), accent.darker (0.05f), c.getX(), c.getBottom(), false));
             g.fillRoundedRectangle (c, rad);
-            g.setColour (juce::Colours::white.withAlpha (0.3f));
+            g.setColour (juce::Colours::white.withAlpha (0.25f));
             g.drawRoundedRectangle (c.reduced (0.5f), rad, 1.0f);
         }
         else
         {
-            g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.95f : 0.6f));
+            g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.13f : 0.07f));
             g.fillRoundedRectangle (c, rad);
-            g.setColour (juce::Colours::black.withAlpha (0.08f));
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
             g.drawRoundedRectangle (c.reduced (0.5f), rad, 1.0f);
         }
-        g.setColour (on ? juce::Colours::white : col::text.withAlpha (0.85f));
+        g.setColour (on ? col::onAccent : col::text.withAlpha (0.85f));
         g.setFont (juce::FontOptions (fontSize, on ? juce::Font::bold : juce::Font::plain));
         g.drawFittedText (opts[(size_t) i].label, c.reduced (4, 2).toNearestInt(), juce::Justification::centred, 2, 0.8f);
     }
@@ -333,12 +337,12 @@ void ListenBox::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colours::white.withAlpha (0.6f));
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
             g.fillRoundedRectangle (s, sr);
             g.setColour (en ? cs[i].withAlpha (0.6f) : col::edge);
             g.drawRoundedRectangle (s.reduced (0.75f), sr, 1.5f);
         }
-        g.setColour (on ? juce::Colours::white : en ? cs[i] : col::dim);
+        g.setColour (on ? col::onAccent : en ? cs[i] : col::dim);
         g.setFont (juce::FontOptions (i < 2 ? 22.0f : 14.0f, juce::Font::bold));
         g.drawText (T (names[i]), s, juce::Justification::centred);
     }
@@ -464,7 +468,7 @@ static constexpr float kRange = 13.0f;
 
 juce::Rectangle<float> BandBoard::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (70);
+    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (84);
 }
 
 float BandBoard::xFor (double f) const
@@ -580,6 +584,19 @@ void BandBoard::paint (juce::Graphics& g)
     g.setColour (col::text);
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     g.drawText (T ("Twoja korekcja"), head, juce::Justification::centredLeft);
+    const juce::Colour ansCol = verdict == 1 ? col::good : verdict == 0 ? col::bad : col::answer;
+    {
+        // what you are hearing right now
+        static const char* names[] = { "Słyszysz: czysty sygnał", "Słyszysz: EQ z zadania", "Słyszysz: Twoją odpowiedź" };
+        const juce::Colour lc[] = { col::clean, col::task, ansCol };
+        const int li = juce::jlimit (0, 2, listen);
+        auto lr = head.withTrimmedLeft (head.getWidth() * 0.5f - 130).withWidth (260);
+        g.setColour (lc[li].withAlpha (0.16f));
+        g.fillRoundedRectangle (lr.withSizeKeepingCentre (lr.getWidth(), 26), 13.0f);
+        g.setColour (lc[li]);
+        g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.drawText (T (names[li]), lr, juce::Justification::centred);
+    }
     auto leg = head.withTrimmedLeft (140).withWidth (360);
     auto legItem = [&] (juce::Colour c, const juce::String& t)
     {
@@ -592,17 +609,17 @@ void BandBoard::paint (juce::Graphics& g)
         g.drawText (t, leg.removeFromLeft (w + 4), juce::Justification::centredLeft);
         leg.removeFromLeft (16);
     };
-    legItem (col::answer, T ("Ty"));
-    if (showTask) { legItem (col::task, T ("EQ z zadania")); legItem (col::good, T ("trafione")); }
-    if (score >= 0)
+    legItem (ansCol, T ("Ty"));
+    if (showTask) legItem (col::task, T ("EQ"));
+    if (verdict >= 0)
     {
-        auto tag = head.removeFromRight (120).withSizeKeepingCentre (120, 28);
-        const auto c = score == 100 ? col::good : score >= 50 ? col::task : col::bad;
-        g.setGradientFill (juce::ColourGradient (c.brighter (0.25f), tag.getX(), tag.getY(), c.darker (0.1f), tag.getX(), tag.getBottom(), false));
+        auto tag = head.removeFromRight (150).withSizeKeepingCentre (150, 28);
+        const auto c = verdict == 1 ? col::good : col::bad;
+        g.setGradientFill (juce::ColourGradient (c.brighter (0.15f), tag.getX(), tag.getY(), c.darker (0.1f), tag.getX(), tag.getBottom(), false));
         g.fillRoundedRectangle (tag, 14.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (col::onAccent);
         g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-        g.drawText (T ("Wynik ") + juce::String (score), tag, juce::Justification::centred);
+        g.drawText (verdict == 1 ? T ("Dobrze, 1 pkt") : T ("Źle, 0 pkt"), tag, juce::Justification::centred);
     }
 
     // grid
@@ -625,18 +642,22 @@ void BandBoard::paint (juce::Graphics& g)
 
     // zone strip with Polish descriptions
     {
-        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 34, a.getWidth(), 24);
+        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 34, a.getWidth(), 40);
         int k = 0;
         for (auto& z : zones())
         {
             const float x0 = juce::jmax (zr.getX(), xFor (z.lo)), x1 = juce::jmin (zr.getRight(), xFor (z.hi));
             auto seg = juce::Rectangle<float> (x0 + 1, zr.getY(), x1 - x0 - 2, zr.getHeight());
             const bool hov = hover >= 0 && zoneFor (freqs[(size_t) hover]) == &z;
-            g.setColour (hov ? col::answer.withAlpha (0.30f) : juce::Colours::black.withAlpha (k % 2 ? 0.035f : 0.065f));
+            g.setColour (hov ? col::answer.withAlpha (0.22f) : juce::Colours::white.withAlpha (k % 2 ? 0.03f : 0.055f));
             g.fillRoundedRectangle (seg, 6.0f);
+            auto tr = seg.reduced (3, 3);
             g.setColour (hov ? col::text : col::muted);
             g.setFont (juce::FontOptions (12.0f, hov ? juce::Font::bold : juce::Font::plain));
-            g.drawFittedText (z.name, seg.reduced (3, 0).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.drawFittedText (z.name, tr.removeFromTop (tr.getHeight() * 0.52f).toNearestInt(), juce::Justification::centredBottom, 1, 0.6f);
+            g.setColour (hov ? col::text.withAlpha (0.8f) : col::dim);
+            g.setFont (juce::FontOptions (10.5f));
+            g.drawFittedText (z.en, tr.toNearestInt(), juce::Justification::centredTop, 1, 0.6f);
             ++k;
         }
     }
@@ -646,7 +667,7 @@ void BandBoard::paint (juce::Graphics& g)
     {
         const float x = xFor (freqs[(size_t) i]);
         const bool hov = hover == i;
-        g.setColour (hov ? col::answer.withAlpha (0.18f) : juce::Colours::black.withAlpha (0.05f));
+        g.setColour (hov ? col::answer.withAlpha (0.18f) : juce::Colours::white.withAlpha (0.05f));
         g.fillRoundedRectangle (juce::Rectangle<float> (x - 1.5f, a.getY(), 3.0f, a.getHeight()), 1.5f);
         const int tr = truth.empty() ? 0 : truth[(size_t) i];
         const int sv = sel[(size_t) i];
@@ -656,7 +677,7 @@ void BandBoard::paint (juce::Graphics& g)
         g.drawText (freqName (freqs[(size_t) i]), (int) x - 24, (int) a.getBottom() + 10, 48, 18, juce::Justification::centred);
     }
 
-    auto curve = [&] (const std::vector<EqMove>& mv, juce::Colour c, float core)
+    auto curve = [&] (const std::vector<EqMove>& mv, juce::Colour c, float core, float strength)
     {
         if (mv.empty()) return;
         Cascade cs; cs.set (48000.0, mv);
@@ -669,12 +690,29 @@ void BandBoard::paint (juce::Graphics& g)
         }
         juce::Path fill (p);
         fill.lineTo (a.getRight(), yFor (0)); fill.lineTo (a.getX(), yFor (0)); fill.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (c.withAlpha (0.28f), 0, a.getY(), c.withAlpha (0.04f), 0, yFor (0), false));
+        g.setGradientFill (juce::ColourGradient (c.withAlpha (0.26f * strength), 0, a.getY(), c.withAlpha (0.03f * strength), 0, yFor (0), false));
         g.fillPath (fill);
-        glowStroke (g, p, c, core, 0.9f);
+        if (strength >= 0.99f) glowStroke (g, p, c, core, 1.0f);
+        else
+        {
+            g.setColour (c.withAlpha (0.55f * strength + 0.1f));
+            g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     };
-    if (showTask) curve (task, col::task, 2.2f);
-    curve (answerMoves(), col::answer, 2.4f);
+    // the curve you are listening to is lit, the others are dimmed
+    {
+        juce::Path flat;
+        flat.startNewSubPath (a.getX(), yFor (0)); flat.lineTo (a.getRight(), yFor (0));
+        if (listen == 0) glowStroke (g, flat, col::clean, 2.0f, 0.8f);
+    }
+    if (showTask) curve (task, col::task, 2.4f, listen == 1 ? 1.0f : 0.45f);
+    curve (answerMoves(), ansCol, 2.6f, (listen == 2 || ! showTask) && listen != 0 ? 1.0f : (listen == 0 ? 0.4f : 0.45f));
+    if (listen == 1 && ! showTask)
+    {
+        g.setColour (col::task.withAlpha (0.8f));
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText (T ("EQ z zadania zobaczysz po sprawdzeniu"), a.withHeight (28).translated (0, 6), juce::Justification::centredTop);
+    }
 
     if (noChange && showTask)
     {
@@ -747,7 +785,7 @@ void BandBoard::paint (juce::Graphics& g)
         }
         if (sv != 0)
         {
-            const auto c = hit ? col::good : col::answer;
+            const auto c = hit ? col::good : verdict >= 0 ? col::bad : col::answer;
             dot ({ x, yFor (sv * gainDb) }, c, dragIdx == i ? 10.0f : 9.0f, true, dragIdx == i || hit);
             if (selType[(size_t) i] != Bell)
             {
@@ -761,11 +799,13 @@ void BandBoard::paint (juce::Graphics& g)
 
         if (tr != 0 && pts[(size_t) i] >= 0)
         {
-            const int p = pts[(size_t) i];
-            g.setColour (p == 100 ? col::good : p >= 50 ? col::task : col::bad);
-            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-            const float ty = yFor (tr * gainDb) + (tr > 0 ? -34.0f : 20.0f);
-            g.drawText (juce::String (p), (int) x - 24, (int) ty, 48, 16, juce::Justification::centred);
+            const bool ok = pts[(size_t) i] == 100;
+            const float cy = yFor (tr * gainDb) + (tr > 0 ? -28.0f : 28.0f);
+            juce::Path mk;
+            if (ok) { mk.startNewSubPath (x - 6, cy); mk.lineTo (x - 1.5f, cy + 5); mk.lineTo (x + 7, cy - 5); }
+            else    { mk.startNewSubPath (x - 5, cy - 5); mk.lineTo (x + 5, cy + 5); mk.startNewSubPath (x + 5, cy - 5); mk.lineTo (x - 5, cy + 5); }
+            g.setColour (ok ? col::good : col::bad);
+            g.strokePath (mk, juce::PathStrokeType (2.6f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
         }
     }
 }
@@ -783,12 +823,15 @@ void HintView::paint (juce::Graphics& g)
     {
         g.setColour (col::text.withAlpha (0.8f));
         g.setFont (juce::FontOptions (14.5f));
-        g.drawFittedText (T ("Najedź na kropkę pasma, a zobaczysz, za co ono odpowiada i jak brzmi za dużo albo za mało."), r.toNearestInt(), juce::Justification::topLeft, 5, 1.0f);
+        g.drawFittedText (T ("Najedź na kropkę pasma, a zobaczysz, za co ono odpowiada i jak brzmi za dużo albo za mało.\n\nHover a band dot to see what it does and how too much or too little sounds."), r.toNearestInt(), juce::Justification::topLeft, 8, 1.0f);
         return;
     }
     g.setColour (col::text);
     g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
     g.drawText (hzName (freq) + "  " + z->name, r.removeFromTop (26), juce::Justification::centredLeft);
+    g.setColour (col::gold);
+    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    g.drawText (z->en, r.removeFromTop (18), juce::Justification::centredLeft);
     g.setColour (col::muted);
     g.setFont (juce::FontOptions (13.0f));
     g.drawText (juce::String ((int) z->lo) + T ("–") + (z->hi >= 1000 ? juce::String (z->hi / 1000.0f, 1).replaceCharacter ('.', ',') + " kHz" : juce::String ((int) z->hi) + " Hz"), r.removeFromTop (18), juce::Justification::centredLeft);
@@ -797,7 +840,8 @@ void HintView::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (14.5f));
     juce::AttributedString as;
     as.append (z->what + "\n", juce::Font (juce::FontOptions (14.5f)), col::text.withAlpha (0.9f));
-    as.append (z->tip, juce::Font (juce::FontOptions (14.5f)), col::answer);
+    as.append (z->tip + "\n", juce::Font (juce::FontOptions (14.5f)), col::answer);
+    as.append (z->enWhat, juce::Font (juce::FontOptions (13.5f, juce::Font::italic)), col::muted);
     as.setWordWrap (juce::AttributedString::byWord);
     as.setLineSpacing (3.0f);
     as.draw (g, r);
@@ -808,7 +852,7 @@ void ResultView::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     glass (g, r, 18.0f, 1.0f, false);
-    const auto sc = perfect ? col::good : pts >= 50 ? col::task : col::bad;
+    const auto sc = perfect ? col::good : col::bad;
     if (shown)
     {
         g.setColour (sc.withAlpha (0.7f));
@@ -831,7 +875,7 @@ void ResultView::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (44.0f, juce::Font::bold));
     g.drawText (juce::String (pts), scr.removeFromTop (scr.getHeight() * 0.68f), juce::Justification::centredBottom);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText (perfect ? T ("pkt, bezbłędnie") : T ("pkt"), scr, juce::Justification::centredTop);
+    g.drawText (perfect ? T ("pkt, dobrze") : T ("pkt, źle"), scr, juce::Justification::centredTop);
     a = a.reduced (0, 10);
     auto l1 = a.removeFromTop (a.getHeight() * 0.5f);
     auto tag = [&] (juce::Rectangle<float> row, const juce::String& label, const juce::String& txt, juce::Colour c)
@@ -839,7 +883,7 @@ void ResultView::paint (juce::Graphics& g)
         auto lab = row.removeFromLeft (52).withSizeKeepingCentre (44, 22);
         g.setColour (c);
         g.fillRoundedRectangle (lab, 11.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (col::onAccent);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawText (label, lab, juce::Justification::centred);
         g.setColour (col::text);
@@ -847,7 +891,7 @@ void ResultView::paint (juce::Graphics& g)
         g.drawFittedText (txt, row.reduced (8, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
     };
     tag (l1, "EQ", taskTxt, col::task);
-    tag (a, T ("TY"), ansTxt, col::answer);
+    tag (a, T ("TY"), ansTxt, sc);
 }
 
 // ---------------- Stats / Meter ----------------
@@ -982,6 +1026,18 @@ MainComponent::MainComponent (bool openAudio)
     addAndMakeVisible (outGain);
     outLbl.setText (T ("Głośność"), juce::dontSendNotification); styleLabel (outLbl, 13.0f, col::muted);
     addAndMakeVisible (outLbl);
+    outDevLbl.setText (T ("Wyjście"), juce::dontSendNotification); styleLabel (outDevLbl, 14.0f, col::muted);
+    addAndMakeVisible (outDevLbl);
+    outBox.setWantsKeyboardFocus (false);
+    outBox.setTooltip (T ("Gdzie gra Ear Trainer. Systemowe = to, co wybrane w macOS (nigdy BlackHole)."));
+    outBox.onChange = [this]
+    {
+        const int id = outBox.getSelectedId();
+        outChoice = id >= 2 && id - 2 < outNames.size() ? outNames[id - 2] : juce::String();
+        saveSettings();
+        applyOutput();
+    };
+    addAndMakeVisible (outBox);
 
     // ---- page 1: player
     srcCard.title = T ("Źródło dźwięku");
@@ -1036,11 +1092,11 @@ MainComponent::MainComponent (bool openAudio)
     mk (bandsLbl, "Pasma do wyboru (tercje)"); mk (corrLbl, "Punkty korekcji"); mk (typeLbl, "Filtry");
     mk (gainLbl, "Wielkość zmiany"); mk (dirLbl, "Kierunek"); mk (qLbl, "Szerokość (Q)");
     std::vector<ChoiceGrid::Opt> bo;
-    for (int n = 3; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
+    for (int n = 4; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
     bo.push_back ({ T ("31"), 31 });
-    bandsGrid.setOptions (bo, 7);
+    bandsGrid.setOptions (bo, 6);
     std::vector<ChoiceGrid::Opt> co;
-    for (int n = 1; n <= 5; ++n) co.push_back ({ juce::String (n), n });
+    for (int n = 3; n <= 5; ++n) co.push_back ({ juce::String (n), n });
     corrGrid.setOptions (co);
     typeGrid.setOptions ({ { "Bell", 1 }, { T ("Półki low i high"), 2 }, { T ("Bell + półki"), 3 } });
     gainGrid.setOptions ({ { "3 dB", 3 }, { "6 dB", 6 }, { "9 dB", 9 } });
@@ -1072,7 +1128,7 @@ MainComponent::MainComponent (bool openAudio)
     toolGrid.accent = col::answer;
     toolGrid.fontSize = 14.5f;
     toolGrid.onChange = [this] (int id) { setTool (id - 1); };
-    hint.setText (T ("Kropki pasm ciągniesz w górę albo w dół. Klik na kropce ją zdejmuje. Spacja: czysty / EQ, Enter: sprawdź i dalej, N: pomiń."), juce::dontSendNotification);
+    hint.setText (T ("Kropki pasm ciągniesz w górę albo w dół. Klik na kropce ją zdejmuje. Spacja: czysty / EQ, Enter: sprawdź i dalej, N: pomiń.\nDrag band dots up or down, click a dot to clear it. Space: clean / EQ, Enter: check and next, N: skip."), juce::dontSendNotification);
     styleLabel (hint, 14.0f, col::muted);
     hint.setJustificationType (juce::Justification::centred);
     board.onChange = [this] { resultView.note = {}; updateUi(); };
@@ -1083,7 +1139,7 @@ MainComponent::MainComponent (bool openAudio)
         {
             hintView.freq = f; hintView.repaint();
             const Zone* z = zoneFor (f);
-            hint.setText (hzName (f) + T (", ") + z->name + T (":  ") + z->what + "  " + z->tip, juce::dontSendNotification);
+            hint.setText (hzName (f) + T (", ") + z->name + T (":  ") + z->what + "  " + z->tip + "\n" + z->en + ":  " + z->enWhat, juce::dontSendNotification);
             hint.setColour (juce::Label::textColourId, col::text);
         }
         else { hint.setText (keys, juce::dontSendNotification); hint.setColour (juce::Label::textColourId, col::muted); }
@@ -1128,6 +1184,7 @@ MainComponent::MainComponent (bool openAudio)
     noChangeBtn.setToggleState (props->getBoolValue ("noChange", true), juce::dontSendNotification);
     glassBtn.setToggleState (props->getBoolValue ("vibrancy", true), juce::dontSendNotification);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
+    outChoice = props->getValue ("outDev", {});
     engine.source = sourceGrid.getSelected() - 1;
     engine.loudnessMatch = matchBtn.getToggleState();
     engine.outGainDb = (float) outGain.getValue();
@@ -1139,10 +1196,17 @@ MainComponent::MainComponent (bool openAudio)
         if (saved == nullptr) pickDefaultDevices();
         deviceManager.addAudioCallback (this);
         audioOpen = true;
+        refreshOutputs (true);
+        applyOutput();
     }
-    else engine.prepare (48000.0);
+    else
+    {
+        outBox.addItem (T ("Systemowe (domyślne)"), 1);
+        outBox.setSelectedId (1, juce::dontSendNotification);
+        engine.prepare (48000.0);
+    }
 
-    setLevel (props->getIntValue ("level4", 1));
+    setLevel (props->getIntValue ("level5", 1));
     setSize (1300, 840);
     showPage (PageTraining);
     startTimerHz (30);
@@ -1198,6 +1262,52 @@ void MainComponent::pickDefaultDevices()
     deviceManager.setAudioDeviceSetup (setup, true);
 }
 
+// Output used when "Systemowe" is picked: the macOS default output, but never BlackHole
+// (Spotify plays into BlackHole, playing back into it would loop).
+juce::String MainComponent::systemOutput (juce::AudioIODeviceType* type) const
+{
+    const auto outs = type->getDeviceNames (false);
+    const int di = type->getDefaultDeviceIndex (false);
+    if (juce::isPositiveAndBelow (di, outs.size()) && ! outs[di].containsIgnoreCase ("BlackHole")) return outs[di];
+    for (auto& name : outs) if (name.containsIgnoreCase ("MacBook") || name.containsIgnoreCase (T ("Głośniki")) || name.containsIgnoreCase ("Speakers")) return name;
+    for (auto& name : outs) if (! name.containsIgnoreCase ("BlackHole")) return name;
+    return {};
+}
+
+void MainComponent::refreshOutputs (bool force)
+{
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    if (type == nullptr) return;
+    type->scanForDevices();
+    const auto names = type->getDeviceNames (false);
+    const auto sys = systemOutput (type);
+    if (! force && names == outNames && sys == lastSys) return;
+    outNames = names;
+    lastSys = sys;
+    outBox.clear (juce::dontSendNotification);
+    outBox.addItem (T ("Systemowe") + (sys.isNotEmpty() ? T (" (") + sys + ")" : juce::String()), 1);
+    outBox.addSeparator();
+    for (int i = 0; i < names.size(); ++i)
+        outBox.addItem (names[i], i + 2);
+    const int idx = outChoice.isEmpty() ? -1 : names.indexOf (outChoice);
+    outBox.setSelectedId (idx >= 0 ? idx + 2 : 1, juce::dontSendNotification);
+}
+
+void MainComponent::applyOutput()
+{
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    if (type == nullptr) return;
+    juce::String want = outChoice;
+    if (want.isEmpty() || ! outNames.contains (want)) want = systemOutput (type);
+    if (want.isEmpty()) return;
+    auto setup = deviceManager.getAudioDeviceSetup();
+    if (setup.outputDeviceName == want) return;
+    setup.outputDeviceName = want;
+    setup.outputChannels.clear(); setup.outputChannels.setRange (0, 2, true);
+    setup.useDefaultOutputChannels = false;
+    deviceManager.setAudioDeviceSetup (setup, true);
+}
+
 void MainComponent::saveSettings()
 {
     if (! props) return;
@@ -1211,7 +1321,8 @@ void MainComponent::saveSettings()
     props->setValue ("noChange", noChangeBtn.getToggleState());
     props->setValue ("vibrancy", glassBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
-    props->setValue ("level4", level);
+    props->setValue ("outDev", outChoice);
+    props->setValue ("level5", level);
     props->saveIfNeeded();
 }
 
@@ -1240,18 +1351,26 @@ void MainComponent::timerCallback()
         }
         else t = audioOpen ? T ("Brak urządzenia audio, kliknij Ustawienia audio") : T ("Audio wyłączone");
         if (deviceInfo.getText() != t) deviceInfo.setText (t, juce::dontSendNotification);
+        if (outBox.getTooltip() != t) outBox.setTooltip (t);
+    }
+    // follow the macOS default output (and new / removed devices) every ~2 s
+    if (audioOpen && ++outPoll >= 60)
+    {
+        outPoll = 0;
+        refreshOutputs (false);
+        applyOutput();
     }
 }
 
-int MainComponent::bandCount() const { return juce::jmax (3, bandsGrid.getSelected()); }
-int MainComponent::corrCount() const { return juce::jlimit (1, juce::jmax (1, juce::jmin (5, bandCount() - 1)), corrGrid.getSelected()); }
+int MainComponent::corrCount() const { return juce::jlimit (3, 5, corrGrid.getSelected()); }
+int MainComponent::bandCount() const { return juce::jmax (corrCount() + 1, bandsGrid.getSelected()); }
 float MainComponent::currentGain() const { return (float) juce::jmax (3, gainGrid.getSelected()); }
 float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected()) / 10.0f; }
 
 // Level L: L+2 bands from the thirds (3..20, then 31) and L correction points (max 10).
 void MainComponent::setLevel (int l)
 {
-    level = juce::jlimit (1, 50, l);
+    level = juce::jlimit (1, kLevels, l);
     bandsGrid.setSelected (levelBands (level));
     corrGrid.setSelected (levelCorr (level));
     rebuildBands();
@@ -1266,13 +1385,14 @@ void MainComponent::rebuildBands()
     board.maxSel = corrCount();
     board.gainDb = currentGain();
     if (corrGrid.getSelected() != corrCount()) corrGrid.setSelected (corrCount());
+    if (bandsGrid.getSelected() != bandCount()) bandsGrid.setSelected (bandCount());
     view.setMarks (board.freqs);
     const int b = bandCount(), c = corrCount();
     bool isLevel = levelBands (level) == b && levelCorr (level) == c;
-    for (int n = 1; n <= 50 && ! isLevel; ++n)
+    for (int n = 1; n <= kLevels && ! isLevel; ++n)
         if (levelBands (n) == b && levelCorr (n) == c) { level = n; isLevel = true; }
     levelVal.setText (isLevel ? levelName (level) : T ("–"), juce::dontSendNotification);
-    const juce::String pk = c == 1 ? T (" korekcja") : c < 5 ? T (" korekcje") : T (" korekcji");
+    const juce::String pk = c < 5 ? T (" punkty korekcji") : T (" punktów korekcji");
     levelInfo.setText ((b == 1 ? T ("1 pasmo") : juce::String (b) + (b < 5 ? T (" pasma") : T (" pasm"))) + "\n" + juce::String (c) + pk + (isLevel ? juce::String() : T (", własne")), juce::dontSendNotification);
     info.exercise = isLevel ? T ("Poziom ") + levelName (level) : T ("Własne");
     const int tm = typeMode();
@@ -1283,16 +1403,6 @@ void MainComponent::rebuildBands()
 
 void MainComponent::newQuestion()
 {
-    if (bandCount() < 3)
-    {
-        // 1 or 2 bands: new random bands every question (2 bands: one low, one high, far apart)
-        const auto all = iso31();
-        std::vector<float> f;
-        if (bandCount() == 1) f.push_back (all[(size_t) (6 + mt() % 24)]);
-        else { f.push_back (all[(size_t) (6 + mt() % 10)]); f.push_back (all[(size_t) (20 + mt() % 10)]); }
-        board.setBands (f);
-        view.setMarks (board.freqs);
-    }
     const auto& fs = board.freqs;
     if (fs.empty()) return;
     const int dirMode = dirGrid.getSelected();
@@ -1330,10 +1440,8 @@ void MainComponent::newQuestion()
     board.maxSel = k;
     board.gainDb = currentGain();
     board.q = currentQ();
-    if (tm == 2) toolGrid.setOptions ({ { "Low shelf", 1 + LowShelf }, { "High shelf", 1 + HighShelf } });
-    else toolGrid.setOptions ({ { "Bell", 1 + Bell }, { "Low shelf", 1 + LowShelf }, { "High shelf", 1 + HighShelf } });
+    toolGrid.setOptions ({ { "Bell", 1 + Bell }, { "Low shelf", 1 + LowShelf }, { "High shelf", 1 + HighShelf } });
     if (tm == 1) setTool (Bell);
-    else if (tm == 2 && board.tool == Bell) setTool (LowShelf);
     else setTool (board.tool);
     showPage (page);
     ++qCount;
@@ -1357,6 +1465,8 @@ void MainComponent::setListen (Listen l)
     engine.listen = (int) l;
     listenBox.state = l;
     listenBox.repaint();
+    board.listen = (int) l;
+    board.repaint();
 }
 
 void MainComponent::checkAnswer()
@@ -1374,9 +1484,6 @@ void MainComponent::checkAnswer()
     checked = true;
     board.locked = true;
     ++answeredCount;
-    ptsSum += pts;
-    last50.push_back (pts);
-    while (last50.size() > 50) last50.pop_front();
     bool allExact = true;
     for (size_t m = 0; m < taskMoves.size(); ++m)
     {
@@ -1393,6 +1500,14 @@ void MainComponent::checkAnswer()
         if (per[m] == 100) pf.second++; else allExact = false;
     }
     if (taskMoves.empty()) allExact = pts == 100;
+    const bool correct = allExact && ans.size() == taskMoves.size();
+    // one point for a fully correct answer, zero otherwise
+    pts = correct ? 1 : 0;
+    ptsSum += pts;
+    last50.push_back (pts * 100);
+    while (last50.size() > 50) last50.pop_front();
+    allExact = correct;
+    board.verdict = correct ? 1 : 0;
     board.task = taskMoves;
     board.showTask = true;
     board.noChange = taskMoves.empty();
@@ -1417,7 +1532,7 @@ void MainComponent::checkAnswer()
     resultView.pts = pts;
     resultView.perfect = allExact;
     resultView.repaint();
-    view.score = pts;
+    view.score = pts * 100;
     view.setCurves (true, taskMoves, true, ans);
     updateUi();
 }
@@ -1444,12 +1559,12 @@ void MainComponent::updateUi()
 
     int tot = -1;
     if (! last50.empty()) { int s = 0; for (int x : last50) s += x; tot = s / (int) last50.size(); }
-    info.total = tot >= 0 ? juce::String (tot) + "%" : T ("–");
+    info.total = answeredCount > 0 ? juce::String (ptsSum) + " / " + juce::String (answeredCount) + "  (" + juce::String (juce::roundToInt (100.0 * ptsSum / answeredCount)) + "%)" : T ("–");
     info.quizzes = juce::String (answeredCount);
     info.repaint();
 
     stats.answered = answeredCount;
-    stats.avg = answeredCount ? ptsSum / answeredCount : 0;
+    stats.avg = answeredCount ? juce::roundToInt (100.0 * ptsSum / answeredCount) : 0;
     stats.exact = exact; stats.streak = streak; stats.best = bestStreak;
     stats.total = tot;
     stats.history.assign (last50.begin(), last50.end());
@@ -1475,7 +1590,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& kp)
     if (ch == 'e') { setListen (Listen::Task); return true; }
     if (typeMode() >= 2)
     {
-        if (ch == 'b' && typeMode() == 3) { setTool (Bell); return true; }
+        if (ch == 'b') { setTool (Bell); return true; }
         if (ch == 'l') { setTool (LowShelf); return true; }
         if (ch == 'h') { setTool (HighShelf); return true; }
     }
@@ -1500,46 +1615,37 @@ void MainComponent::paint (juce::Graphics& g)
 {
     if (translucent)
     {
-        // the desktop shows through (macOS blur behind the window): just a milky tint
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.42f), 0, 0, juce::Colour (0xffcfe0f7).withAlpha (0.38f), 0, (float) getHeight(), false));
+        // the desktop shows through (macOS dark blur behind the window): a graphite tint on top
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff202124).withAlpha (0.55f), 0, 0, juce::Colour (0xff141517).withAlpha (0.70f), 0, (float) getHeight(), false));
         g.fillAll();
     }
     else
     {
-    if (wall.getWidth() != getWidth() || wall.getHeight() != getHeight())
-    {
-        wall = juce::Image (juce::Image::RGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
-        juce::Graphics w (wall);
-        const float W = (float) getWidth(), H = (float) getHeight();
-        juce::ColourGradient base (col::wallTop, 0, 0, col::wallLow, W * 0.3f, H, false);
-        base.addColour (0.55, col::wallMid);
-        w.setGradientFill (base);
-        w.fillAll();
-        auto blob = [&] (float cx, float cy, float rad, juce::Colour c)
+        if (wall.getWidth() != getWidth() || wall.getHeight() != getHeight())
         {
-            w.setGradientFill (juce::ColourGradient (c, cx, cy, c.withAlpha (0.0f), cx + rad, cy, true));
-            w.fillEllipse (cx - rad, cy - rad, rad * 2, rad * 2);
-        };
-        blob (W * 0.82f, H * 0.12f, W * 0.55f, juce::Colours::white.withAlpha (0.7f));
-        blob (W * 0.15f, H * 0.95f, W * 0.45f, juce::Colour (0xff6fa8ff).withAlpha (0.45f));
-        blob (W * 0.55f, H * 0.55f, W * 0.35f, juce::Colour (0xff9fc4ff).withAlpha (0.35f));
-        for (int k = 0; k < 3; ++k)
-        {
-            juce::Path p;
-            p.startNewSubPath (-50, H * (0.75f - k * 0.12f));
-            p.cubicTo (W * 0.3f, H * (0.35f - k * 0.1f), W * 0.6f, H * (1.05f - k * 0.1f), W + 50, H * (0.2f - k * 0.08f));
-            w.setColour (juce::Colours::white.withAlpha (0.12f + 0.05f * k));
-            w.strokePath (p, juce::PathStrokeType (90.0f - k * 25.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            wall = juce::Image (juce::Image::RGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
+            juce::Graphics w (wall);
+            const float W = (float) getWidth(), H = (float) getHeight();
+            juce::ColourGradient base (col::wallTop, 0, 0, col::wallLow, W * 0.3f, H, false);
+            base.addColour (0.55, col::wallMid);
+            w.setGradientFill (base);
+            w.fillAll();
+            auto blob = [&] (float cx, float cy, float rad, juce::Colour c)
+            {
+                w.setGradientFill (juce::ColourGradient (c, cx, cy, c.withAlpha (0.0f), cx + rad, cy, true));
+                w.fillEllipse (cx - rad, cy - rad, rad * 2, rad * 2);
+            };
+            blob (W * 0.80f, H * 0.10f, W * 0.55f, juce::Colours::white.withAlpha (0.05f));
+            blob (W * 0.20f, H * 0.95f, W * 0.45f, juce::Colour (0xffe9c54b).withAlpha (0.025f));
         }
-    }
-    g.drawImageAt (wall, 0, 0);
+        g.drawImageAt (wall, 0, 0);
     }
 
     auto shadow = [&] (juce::Rectangle<float> r, float rad)
     {
         for (int i = 4; i >= 1; --i)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.035f));
+            g.setColour (juce::Colours::black.withAlpha (0.08f));
             g.fillRoundedRectangle (r.expanded ((float) i * 2.5f).translated (0, (float) i * 2.5f), rad + i * 2.5f);
         }
     };
@@ -1547,9 +1653,9 @@ void MainComponent::paint (juce::Graphics& g)
     glass (g, sidePanel, 24.0f, 1.0f, false);
     for (auto& gr : groups)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.45f));
+        g.setColour (juce::Colours::white.withAlpha (0.035f));
         g.fillRoundedRectangle (gr, 14.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
         g.drawRoundedRectangle (gr.reduced (0.5f), 14.0f, 1.0f);
     }
     for (juce::Component* c : { (juce::Component*) &listenBox, (juce::Component*) &view, (juce::Component*) &resultView, (juce::Component*) &board })
@@ -1569,12 +1675,16 @@ void MainComponent::resized()
     auto lab = [&] (juce::Label& l) { l.setBounds (L.removeFromTop (18)); L.removeFromTop (5); };
     auto group = [&] (int h) { auto gr = L.removeFromTop (h); groups.push_back (gr.toFloat()); L.removeFromTop (10); return gr.reduced (12, 9); };
 
-    auto g1 = group (70);
+    auto g1 = group (88);
     auto srow = g1.removeFromTop (32);
     audioBtn.setBounds (srow.removeFromRight (78));
     srow.removeFromRight (8);
     sourceGrid.setBounds (srow);
-    deviceInfo.setBounds (g1);
+    g1.removeFromTop (6);
+    auto orow = g1.removeFromTop (30);
+    outDevLbl.setBounds (orow.removeFromLeft (62));
+    outBox.setBounds (orow);
+    deviceInfo.setBounds ({});
 
     auto g2 = group (58);
     auto step = g2.removeFromLeft (140);
@@ -1690,7 +1800,7 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     resultView.setBounds (row1);
 
     m.removeFromTop (14);
-    hint.setBounds (m.removeFromBottom (24));
+    hint.setBounds (m.removeFromBottom (40));
     m.removeFromBottom (4);
     if (toolGrid.isVisible())
     {
