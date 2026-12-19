@@ -487,7 +487,7 @@ static constexpr float kRange = 13.0f;
 
 juce::Rectangle<float> BandBoard::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (146);
+    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (104);
 }
 
 float BandBoard::xFor (double f) const
@@ -667,10 +667,11 @@ void BandBoard::paint (juce::Graphics& g)
     const int focus = locked ? -1 : (dragIdx >= 0 ? dragIdx : hover);
     paintZoneOnPlot (g, a, focus);
 
-    // zone pills under the frequencies: lit for the band under the mouse, tinted where you or the task put a correction
+    // zone pills on the graph itself, two rows at the top
     {
-        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 64, a.getWidth(), 36);
         const Zone* fz = focus >= 0 ? zoneFor (freqs[(size_t) focus]) : nullptr;
+        const juce::Font zf (juce::FontOptions (13.0f, juce::Font::bold));
+        int k = 0;
         for (auto& z : zones())
         {
             bool mine = false, theirs = false;
@@ -680,34 +681,50 @@ void BandBoard::paint (juce::Graphics& g)
                     mine |= sel[(size_t) i] != 0;
                     theirs |= ! truth.empty() && truth[(size_t) i] != 0;
                 }
-            const float x0 = juce::jmax (zr.getX(), xFor (z.lo)), x1 = juce::jmin (zr.getRight(), xFor (z.hi));
-            auto seg = juce::Rectangle<float> (x0 + 1.5f, zr.getY(), x1 - x0 - 3.0f, zr.getHeight());
+            const float x0 = juce::jmax (a.getX(), xFor (z.lo)), x1 = juce::jmin (a.getRight(), xFor (z.hi));
+            const float tw = juce::GlyphArrangement::getStringWidth (zf, z.name) + 20.0f;
+            const float w = juce::jmax (x1 - x0 - 4.0f, tw);
+            const float cx = juce::jlimit (a.getX() + w * 0.5f, a.getRight() - w * 0.5f, (x0 + x1) * 0.5f);
+            auto pill = juce::Rectangle<float> (w, 24.0f).withCentre ({ cx, a.getY() + 18.0f + (float) (k % 2) * 29.0f });
             const bool hov = fz == &z;
-            const juce::Colour tint = hov || mine ? (verdict == 0 && ! hov ? col::bad : verdict == 1 && ! hov ? col::good : col::answer) : theirs ? col::task : juce::Colours::white;
-            g.setColour (tint.withAlpha (hov ? 0.30f : mine || theirs ? 0.16f : 0.05f));
-            g.fillRoundedRectangle (seg, seg.getHeight() * 0.5f);
-            if (hov || mine || theirs)
+            const juce::Colour tint = mine ? (verdict == 0 ? col::bad : verdict == 1 ? col::good : col::answer) : theirs ? col::task : juce::Colours::white;
+            if (hov)
             {
-                g.setColour (tint.withAlpha (hov ? 0.9f : 0.45f));
-                g.drawRoundedRectangle (seg.reduced (0.5f), seg.getHeight() * 0.5f, hov ? 1.4f : 1.0f);
+                g.setColour (col::answer);
+                g.fillRoundedRectangle (pill, 12.0f);
+                g.setColour (col::onAccent);
             }
-            auto tr = seg.reduced (6, 3);
-            g.setColour (hov ? col::text : mine || theirs ? col::text.withAlpha (0.85f) : col::muted);
-            g.setFont (juce::FontOptions (12.0f, hov ? juce::Font::bold : juce::Font::plain));
-            g.drawFittedText (z.name, tr.removeFromTop (tr.getHeight() * 0.54f).toNearestInt(), juce::Justification::centredBottom, 1, 0.6f);
-            g.setColour (hov ? col::text.withAlpha (0.75f) : col::dim);
-            g.setFont (juce::FontOptions (10.5f));
-            g.drawFittedText (z.en, tr.toNearestInt(), juce::Justification::centredTop, 1, 0.6f);
+            else
+            {
+                g.setColour (col::bg.withAlpha (0.55f));
+                g.fillRoundedRectangle (pill, 12.0f);
+                g.setColour (tint.withAlpha (mine || theirs ? 0.20f : 0.07f));
+                g.fillRoundedRectangle (pill, 12.0f);
+                g.setColour (tint.withAlpha (mine || theirs ? 0.75f : 0.14f));
+                g.drawRoundedRectangle (pill.reduced (0.5f), 12.0f, 1.0f);
+                g.setColour (mine || theirs ? col::text : col::text.withAlpha (0.72f));
+            }
+            g.setFont (zf);
+            g.drawText (z.name, pill, juce::Justification::centred, false);
+            ++k;
         }
     }
 
-    paintPiano (g, juce::Rectangle<float> (a.getX(), a.getBottom() + 108, a.getWidth(), 32), focus);
+    paintPiano (g, juce::Rectangle<float> (a.getX(), a.getBottom() + 64, a.getWidth(), 32), focus);
 
-    // candidate band guides + labels; labels go into two staggered rows when bands are dense
+    // candidate band guides + labels: one row of pills; when bands are too dense for that, slanted labels
     float minGap = 1e9f;
     for (int i = 1; i < n; ++i) minGap = juce::jmin (minGap, xFor (freqs[(size_t) i]) - xFor (freqs[(size_t) i - 1]));
-    const float fs = n > 12 ? 15.0f : 19.0f;
-    const bool stagger = minGap < 52.0f;
+    auto widest = [&] (float size)
+    {
+        float w = 0;
+        for (float f : freqs) w = juce::jmax (w, juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (size, juce::Font::bold)), freqName (f)));
+        return w + 12.0f;
+    };
+    float fs = 19.0f;
+    while (fs > 14.0f && widest (fs) + 4.0f > minGap) fs -= 1.0f;
+    const bool slant = n > 1 && widest (fs) + 4.0f > minGap;
+    if (slant) fs = 15.0f;
     for (int i = 0; i < n; ++i)
     {
         const float x = xFor (freqs[(size_t) i]);
@@ -717,21 +734,35 @@ void BandBoard::paint (juce::Graphics& g)
         const int tr = truth.empty() ? 0 : truth[(size_t) i];
         const int sv = sel[(size_t) i];
         const bool hit = tr != 0 && sv == tr && selType[(size_t) i] == truthType[(size_t) i];
-        // big, clearly readable frequency labels
         const juce::Colour lc = hit ? col::good : tr != 0 ? col::task : sv != 0 ? col::answer : juce::Colours::white;
         const juce::String lt = freqName (freqs[(size_t) i]);
-        const float lw = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (fs, juce::Font::bold)), lt) + 12.0f;
-        auto pill = juce::Rectangle<float> (lw, fs + 9.0f).withCentre ({ x, a.getBottom() + 20.0f + (stagger && (i % 2) ? 26.0f : 0.0f) });
-        if (stagger && (i % 2))
+        const juce::Font lf (juce::FontOptions (fs, juce::Font::bold));
+        const float lw = juce::GlyphArrangement::getStringWidth (lf, lt) + 12.0f;
+        if (! slant)
         {
-            g.setColour (juce::Colours::white.withAlpha (0.15f));
-            g.drawVerticalLine ((int) x, a.getBottom() + 2.0f, pill.getY());
+            auto pill = juce::Rectangle<float> (lw, fs + 9.0f).withCentre ({ x, a.getBottom() + 22.0f });
+            g.setColour (hov || sv != 0 || tr != 0 ? lc.withAlpha (0.18f) : juce::Colours::white.withAlpha (0.07f));
+            g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+            g.setColour (lc);
+            g.setFont (lf);
+            g.drawText (lt, pill, juce::Justification::centred, false);
         }
-        g.setColour (hov || sv != 0 || tr != 0 ? lc.withAlpha (0.18f) : juce::Colours::white.withAlpha (0.07f));
-        g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
-        g.setColour (lc);
-        g.setFont (juce::FontOptions (fs, juce::Font::bold));
-        g.drawText (lt, pill, juce::Justification::centred);
+        else
+        {
+            // text starts under its band and runs down-right at 35 degrees, so neighbours never collide
+            juce::Graphics::ScopedSaveState ss (g);
+            const float y = a.getBottom() + 8.0f;
+            g.addTransform (juce::AffineTransform::rotation (0.61f, x, y));
+            auto box = juce::Rectangle<float> (x - 4.0f, y - (fs + 6.0f) * 0.5f, lw, fs + 6.0f);
+            if (hov || sv != 0 || tr != 0)
+            {
+                g.setColour (lc.withAlpha (0.20f));
+                g.fillRoundedRectangle (box, box.getHeight() * 0.5f);
+            }
+            g.setColour (lc);
+            g.setFont (lf);
+            g.drawText (lt, box.withTrimmedLeft (6), juce::Justification::centredLeft, false);
+        }
     }
 
     auto curve = [&] (const std::vector<EqMove>& mv, juce::Colour c, float core, float strength)
@@ -768,7 +799,7 @@ void BandBoard::paint (juce::Graphics& g)
     {
         g.setColour (col::task.withAlpha (0.8f));
         g.setFont (juce::FontOptions (14.0f));
-        g.drawText (T ("EQ z zadania zobaczysz po sprawdzeniu"), a.withHeight (28).translated (0, 6), juce::Justification::centredTop);
+        g.drawText (T ("EQ z zadania zobaczysz po sprawdzeniu"), juce::Rectangle<float> (a.getX(), yFor (-5.0), a.getWidth(), 24), juce::Justification::centred);
     }
 
     if (noChange && showTask)
@@ -884,8 +915,9 @@ void BandBoard::paintZoneOnPlot (juce::Graphics& g, juce::Rectangle<float> a, in
 
     // range pill at the bottom of the graph, inside the zone
     const auto range = hzName (z->lo) + T (" – ") + hzName (z->hi);
+    const juce::String& title = z->en;
     const juce::Font fb (juce::FontOptions (13.5f, juce::Font::bold)), fr (juce::FontOptions (12.5f));
-    const float w1 = juce::GlyphArrangement::getStringWidth (fb, z->name), w2 = juce::GlyphArrangement::getStringWidth (fr, range);
+    const float w1 = juce::GlyphArrangement::getStringWidth (fb, title), w2 = juce::GlyphArrangement::getStringWidth (fr, range);
     const float w = w1 + w2 + 48.0f;
     auto pill = juce::Rectangle<float> (w, 26.0f).withCentre ({ juce::jlimit (a.getX() + w * 0.5f, a.getRight() - w * 0.5f, (x0 + x1) * 0.5f), yFor (-11.2) });
     g.setColour (col::bg.withAlpha (0.85f));
@@ -897,7 +929,7 @@ void BandBoard::paintZoneOnPlot (juce::Graphics& g, juce::Rectangle<float> a, in
     auto t = pill.reduced (12, 0);
     g.setColour (col::text);
     g.setFont (fb);
-    g.drawText (z->name, t.removeFromLeft (w1 + 6), juce::Justification::centredLeft, false);
+    g.drawText (title, t.removeFromLeft (w1 + 6), juce::Justification::centredLeft, false);
     t.removeFromLeft (10);
     g.setColour (col::answer);
     g.setFont (fr);
@@ -1001,7 +1033,7 @@ void BandBoard::paintTip (juce::Graphics& g, int focus)
     const float x = xFor (f);
     auto r = juce::Rectangle<float> (w, h).withPosition (x + 16.0f, mouse.y - h - 12.0f);
     if (r.getRight() > getWidth() - 6.0f) r.setX (x - 16.0f - w);
-    r.setY (juce::jlimit (plot().getY() - 4.0f, plot().getBottom() - h, r.getY()));
+    r.setY (juce::jlimit (plot().getY() + 64.0f, plot().getBottom() - h, r.getY()));   // stays under the zone pills
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRoundedRectangle (r.translated (0, 3), h * 0.5f);
     g.setColour (col::bg.brighter (0.12f));
@@ -1213,6 +1245,11 @@ MainComponent::MainComponent (bool openAudio)
 
     // ---- sidebar
     addAndMakeVisible (logo);
+    sideBtn.setWantsKeyboardFocus (false);
+    sideBtn.getProperties().set ("fontSize", 18.0f);
+    sideBtn.getProperties().set ("radius", 10.0f);
+    sideBtn.onClick = [this] { setSideHidden (! sideHidden); };
+    addAndMakeVisible (sideBtn);
     nav.items = { { T ("Odtwarzacz"), T ("Spotify, szum, audio") },
                   { T ("Ćwiczenie"),  T ("Poziom i filtry") },
                   { T ("Trening"),    T ("Słuchaj i zgaduj") },
@@ -1472,6 +1509,7 @@ MainComponent::MainComponent (bool openAudio)
     glassBtn.setToggleState (props->getBoolValue ("vibrancy", true), juce::dontSendNotification);
     teacherBtn.setToggleState (props->getBoolValue ("teacher", false), juce::dontSendNotification);
     stepGrid.setSelected (props->getIntValue ("teacherStep", 3), false);
+    sideHidden = props->getBoolValue ("sideHidden", false);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
     outChoice = props->getValue ("outDev", {});
     engine.source = sourceGrid.getSelected() - 1;
@@ -2125,6 +2163,7 @@ void MainComponent::updateUi()
 bool MainComponent::keyPressed (const juce::KeyPress& kp)
 {
     const int c = kp.getKeyCode();
+    if (c == juce::KeyPress::tabKey) { setSideHidden (! sideHidden); return true; }
     if (c == juce::KeyPress::spaceKey) { setListen (listenState == Listen::Clean ? Listen::Task : Listen::Clean); return true; }
     if (c == juce::KeyPress::returnKey) { if (checked) newQuestion(); else checkAnswer(); return true; }
     const auto ch = juce::CharacterFunctions::toLowerCase (kp.getTextCharacter());
@@ -2193,8 +2232,11 @@ void MainComponent::paint (juce::Graphics& g)
             g.fillRoundedRectangle (r.expanded ((float) i * 2.5f).translated (0, (float) i * 2.5f), rad + i * 2.5f);
         }
     };
-    shadow (sidePanel, 24.0f);
-    glass (g, sidePanel, 24.0f, 1.0f, false);
+    if (! sidePanel.isEmpty())
+    {
+        shadow (sidePanel, 24.0f);
+        glass (g, sidePanel, 24.0f, 1.0f, false);
+    }
     for (auto& gr : groups)
     {
         g.setColour (juce::Colours::white.withAlpha (0.035f));
@@ -2209,10 +2251,28 @@ void MainComponent::paint (juce::Graphics& g)
     glass (g, ioPill, ioPill.getHeight() * 0.5f, 1.0f, false);
 }
 
+void MainComponent::setSideHidden (bool h)
+{
+    sideHidden = h;
+    if (props != nullptr) props->setValue ("sideHidden", h);
+    resized();
+    repaint();
+}
+
+std::vector<juce::Component*> MainComponent::sideComponents()
+{
+    return { &logo, &audioBtn, &sourceGrid, &outDevLbl, &outBox, &deviceInfo, &levelDown, &levelUp, &levelVal, &levelInfo,
+             &bandsLbl, &bandsGrid, &corrLbl, &corrGrid, &typeLbl, &typeGrid, &gainLbl, &gainGrid, &dirLbl, &dirGrid, &qLbl, &qGrid,
+             &teacherBtn, &noChangeBtn, &matchBtn, &autoEqBtn, &glassBtn, &hintView };
+}
+
 void MainComponent::resized()
 {
     auto r = getLocalBounds();
-    sidePanel = juce::Rectangle<int> (14, 14, kSide - 28, getHeight() - 28).toFloat();
+    const int side = sideHidden ? 0 : kSide;
+    sidePanel = sideHidden ? juce::Rectangle<float>() : juce::Rectangle<int> (14, 14, kSide - 28, getHeight() - 28).toFloat();
+    sideBtn.setButtonText (juce::String (juce::CharPointer_UTF8 (sideHidden ? "\xe2\x80\xba" : "\xe2\x80\xb9")));
+    sideBtn.setTooltip (sideHidden ? T ("Pokaż ustawienia (Tab)") : T ("Schowaj ustawienia, większy wykres (Tab)"));
     groups.clear();
     auto L = sidePanel.toNearestInt().reduced (16, 18);
     logo.setBounds (L.removeFromTop (62).reduced (6, 0));
@@ -2258,10 +2318,26 @@ void MainComponent::resized()
     for (auto* b : { &teacherBtn, &noChangeBtn, &matchBtn, &autoEqBtn, &glassBtn }) b->setBounds (g4.removeFromTop (26));
     if (L.getHeight() > 60) { groups.push_back (L.toFloat()); hintView.setBounds (L); hintView.setVisible (true); }
     else hintView.setVisible (false);
+    for (juce::Component* c : sideComponents()) c->setVisible (! sideHidden);
+    if (sideHidden) { groups.clear(); hintView.setVisible (false); }
+    else
+    {
+        sideBtn.setBounds (juce::Rectangle<int> (kSide - 28 - 2 - 34, 26, 32, 32));
+        logo.setBounds (logo.getBounds().withTrimmedRight (34));
+    }
 
     // main area
-    auto m = r.withTrimmedLeft (kSide).reduced (2, 14).withTrimmedRight (12);
+    auto m = r.withTrimmedLeft (side).reduced (sideHidden ? 14 : 2, 14).withTrimmedRight (sideHidden ? 0 : 12);
     auto top = m.removeFromTop (52);
+    if (sideHidden)
+    {
+        // the logo with the version number moves into the header
+        sideBtn.setBounds (top.removeFromLeft (36).withSizeKeepingCentre (34, 34));
+        top.removeFromLeft (10);
+        logo.setVisible (true);
+        logo.setBounds (top.removeFromLeft (190).withSizeKeepingCentre (190, 52));
+        top.removeFromLeft (14);
+    }
     auto io = top.removeFromRight (340);
     ioPill = io.toFloat().reduced (0, 4);
     auto iin = io.reduced (22, 0);

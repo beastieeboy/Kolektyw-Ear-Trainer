@@ -159,6 +159,18 @@ int main (int argc, char** argv)
             for (auto* mm : { &m2 }) { mm->spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Wish You Were Here|Pink Floyd|"))); mm->spotifyBar().testArt (fake); }
         }
         snap (m2, "/tmp/ket31.png");
+        {
+            MainComponent m5 (false);
+            m5.setSize (1512, 949);
+            m5.testSideHidden (false);
+            m5.setLevel (39);
+            m5.board.toggle (3, 1);
+            m5.board.testHover (3, m5.board.bandPoint (3, 9.0));
+            snap (m5, "/tmp/ket-small.png");
+            m5.testSideHidden (true);
+            snap (m5, "/tmp/ket-wide.png");
+            m5.testSideHidden (false);
+        }
         MainComponent m3 (false);
         m3.setLevel (1); m3.board.toggle (0, 1); m3.checkAnswer(); snap (m3, "/tmp/ket1.png");
         {

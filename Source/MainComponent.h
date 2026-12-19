@@ -269,6 +269,10 @@ private:
 
     // sidebar + top bar
     LogoComponent logo;
+    juce::TextButton sideBtn;
+    bool sideHidden = false;
+    void setSideHidden (bool h);
+    std::vector<juce::Component*> sideComponents();
     SideNav nav;
     InfoBar info;
     Meter inMeter;
@@ -317,6 +321,7 @@ public:
     void teacherAward (int i, int delta) { award (i, delta); }   // offline test
     int getLevel() const { return level; }
     SpotifyBar& spotifyBar() { return spotify; }
+    void testSideHidden (bool h) { setSideHidden (h); }
 private:
     void endRound();
     void layoutTeacher (juce::Rectangle<int>);
