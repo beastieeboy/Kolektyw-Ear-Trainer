@@ -2299,7 +2299,7 @@ void MainComponent::layoutTeacher (juce::Rectangle<int> tp)
     r.removeFromTop (8);
     viewGrid.setBounds (r.removeFromTop (30));
     r.removeFromTop (8);
-    auto sp = r.removeFromBottom (70);
+    auto sp = r.removeFromBottom (140);
     spotify.setBounds (sp);
     r.removeFromBottom (10);
     teacherNote.setBounds (r.removeFromBottom (54));
@@ -2385,8 +2385,8 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     resultView.setBounds (row1);
 
     m.removeFromTop (14);
-    auto bottom = m.removeFromBottom (70);
-    if (! teacherOn()) { spotify.setBounds (bottom.removeFromRight (310)); bottom.removeFromRight (14); }
+    auto bottom = m.removeFromBottom (teacherOn() ? 70 : 92);
+    if (! teacherOn()) { spotify.setBounds (bottom.removeFromRight (420)); bottom.removeFromRight (14); }
     hint.setBounds (bottom);
     m.removeFromBottom (4);
     if (toolGrid.isVisible())

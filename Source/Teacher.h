@@ -289,13 +289,16 @@ public:
             b->onClick = [this, i] { command (i); };
             addAndMakeVisible (b);
         }
-        for (auto* l : { &track, &tPos, &tDur })
+        for (auto* l : { &track, &artist, &tPos, &tDur })
         {
             l->setColour (juce::Label::textColourId, col::muted);
             l->setFont (juce::FontOptions (12.5f));
             l->setBorderSize ({});
+            l->setMinimumHorizontalScale (0.75f);
+            l->setInterceptsMouseClicks (l == &track, false);
             addAndMakeVisible (l);
         }
+        artist.setJustificationType (juce::Justification::centredLeft);
         track.setJustificationType (juce::Justification::centredLeft);
         tPos.setJustificationType (juce::Justification::centredLeft);
         tDur.setJustificationType (juce::Justification::centredRight);
@@ -325,21 +328,80 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        track.setBounds (r.removeFromTop (16));
-        auto sr = r.removeFromTop (22);
+        // cover on the left; big title and artist next to it; seek bar and buttons under (tall) or beside (compact)
+        const bool tall = r.getHeight() >= 130;
+        const int cs = tall ? 84 : r.getHeight();
+        auto top = tall ? r.removeFromTop (cs) : r;
+        cover = top.removeFromLeft (cs).toFloat();
+        top.removeFromLeft (12);
+        if (tall) r.removeFromTop (8);
+        auto text = tall ? top : top.removeFromTop (top.getHeight() - 52);
+        const float big = tall ? 19.0f : 16.5f;
+        track.setFont (juce::FontOptions (big, juce::Font::bold));
+        artist.setFont (juce::FontOptions (big - 3.0f));
+        const int th = (int) big + 6;
+        auto tt = text.withSizeKeepingCentre (text.getWidth(), th + th - 2);
+        track.setBounds (tt.removeFromTop (th));
+        artist.setBounds (tt);
+        auto rest = tall ? r : top;
+        auto sr = rest.removeFromTop (20);
         tPos.setBounds (sr.removeFromLeft (38));
         tDur.setBounds (sr.removeFromRight (38));
         seek.setBounds (sr);
-        r.removeFromTop (2);
-        auto row = r.removeFromTop (30);
+        rest.removeFromTop (2);
+        auto row = rest.removeFromTop (30);
         const int w = (row.getWidth() - 4 * 5) / 5;
         for (int i = 0; i < 5; ++i) { btns[i]->setBounds (row.removeFromLeft (w)); row.removeFromLeft (5); }
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        if (cover.isEmpty()) return;
+        juce::Path clip; clip.addRoundedRectangle (cover, 10.0f);
+        if (art.isValid())
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (clip);
+            g.drawImage (art, cover, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+        }
+        else
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.fillPath (clip);
+            g.setColour (col::dim);
+            g.setFont (juce::FontOptions (cover.getHeight() * 0.42f));
+            g.drawText (juce::String (juce::CharPointer_UTF8 ("\xe2\x99\xaa")), cover, juce::Justification::centred);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.strokePath (clip, juce::PathStrokeType (1.0f));
+    }
+
 private:
     juce::OwnedArray<juce::TextButton> btns;
-    juce::Label track, tPos, tDur;
+    juce::Label track, artist, tPos, tDur;
     juce::Slider seek;
+    juce::Rectangle<float> cover;
+    juce::Image art;
+    juce::String artUrl;
+
+    // fetch the cover once per track (about 640 px, ~100 kB download, ~1.6 MB in memory; only the current one is kept)
+    void loadArt (const juce::String& url)
+    {
+        if (url == artUrl) return;
+        artUrl = url;
+        if (! url.startsWith ("https://")) { art = {}; repaint(); return; }
+        juce::Thread::launch ([url, safe = juce::Component::SafePointer<SpotifyBar> (this)]
+        {
+            juce::MemoryBlock mb;
+            juce::Image img;
+            if (juce::URL (url).readEntireBinaryStream (mb))
+                img = juce::ImageFileFormat::loadFrom (mb.getData(), mb.getSize());
+            juce::MessageManager::callAsync ([safe, url, img]
+            {
+                if (safe != nullptr && safe->artUrl == url) { safe->art = img; safe->repaint(); }
+            });
+        });
+    }
     bool dragging = false;
     int hold = 0;
 
@@ -355,7 +417,7 @@ private:
         out = runAppleScript (body, code, err);
         if (code == -1743)
         {
-            showState (juce::String (juce::CharPointer_UTF8 ("Brak zgody: kliknij tu \xe2\x86\x92 Prywatno\xc5\x9b\xc4\x87 \xe2\x80\xba Automatyzacja \xe2\x80\xba Spotify")), true);
+            showState (juce::String (juce::CharPointer_UTF8 ("Brak zgody na Spotify. Kliknij, otworz\xc4\x99 Automatyzacj\xc4\x99")), true);
             return false;
         }
         if (code != 0) { showState ("Spotify: " + (err.isNotEmpty() ? err : juce::String (code)), false); return false; }
@@ -369,6 +431,7 @@ private:
     void showState (const juce::String& t, bool linkToSettings)
     {
         needsPermission = linkToSettings;
+        artist.setText ({}, juce::dontSendNotification);
         track.setColour (juce::Label::textColourId, linkToSettings ? col::accent : col::muted);
         if (track.getText() != t) track.setText (t, juce::dontSendNotification);
     }
@@ -403,8 +466,8 @@ private:
     {
 #if JUCE_MAC
         juce::String s;
-        if (! spotifyCall ("tell application \"Spotify\" to set {p, d, n, a} to {player position, duration of current track, name of current track, artist of current track}\n"
-                           "return ((p div 1) as string) & \"|\" & ((d div 1000) as string) & \"|\" & n & \"|\" & a", s))
+        if (! spotifyCall ("tell application \"Spotify\" to set {p, d, n, a, u} to {player position, duration of current track, name of current track, artist of current track, artwork url of current track}\n"
+                           "return ((p div 1) as string) & \"|\" & ((d div 1000) as string) & \"|\" & n & \"|\" & a & \"|\" & u", s))
             return;
         applyPoll (s);
 #endif
@@ -418,7 +481,12 @@ public:
         if (p.size() < 4) { showState ("Spotify: brak utworu", false); return; }
         const int pos = p[0].getIntValue();
         const int dur = p[1].getIntValue();
-        showState (p[3] + ": " + p[2], false);
+        needsPermission = false;
+        track.setColour (juce::Label::textColourId, col::text);
+        artist.setColour (juce::Label::textColourId, col::muted);
+        if (track.getText() != p[2]) track.setText (p[2], juce::dontSendNotification);
+        if (artist.getText() != p[3]) artist.setText (p[3], juce::dontSendNotification);
+        loadArt (p.size() > 4 ? p[4] : juce::String());
         tDur.setText (fmt (dur), juce::dontSendNotification);
         if (! dragging && dur > 0)
         {
@@ -428,7 +496,8 @@ public:
         }
     }
     double seekValue() const { return seek.getValue(); }
-    juce::String trackText() const { return track.getText(); }
+    void testArt (juce::Image i) { art = i; repaint(); }
+    juce::String trackText() const { return track.getText() + " / " + artist.getText(); }
 private:
     bool needsPermission = false;
 };

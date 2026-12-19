@@ -316,6 +316,7 @@ private:
 public:
     void teacherAward (int i, int delta) { award (i, delta); }   // offline test
     int getLevel() const { return level; }
+    SpotifyBar& spotifyBar() { return spotify; }
 private:
     void endRound();
     void layoutTeacher (juce::Rectangle<int>);

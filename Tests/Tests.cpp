@@ -151,6 +151,13 @@ int main (int argc, char** argv)
         m2.setLevel (19);
         m2.board.toggle (5, 1);
         m2.board.testHover (5, m2.board.bandPoint (5, 9.0));
+        {
+            juce::Image fake (juce::Image::RGB, 64, 64, true);
+            juce::Graphics fg (fake);
+            fg.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a6b5a), 0, 0, juce::Colour (0xffd9a441), 64, 64, false));
+            fg.fillAll();
+            for (auto* mm : { &m2 }) { mm->spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Wish You Were Here|Pink Floyd|"))); mm->spotifyBar().testArt (fake); }
+        }
         snap (m2, "/tmp/ket31.png");
         MainComponent m3 (false);
         m3.setLevel (1); m3.board.toggle (0, 1); m3.checkAnswer(); snap (m3, "/tmp/ket1.png");
@@ -182,6 +189,7 @@ int main (int argc, char** argv)
             m4.setSize (1620, 860);
             m4.setTeacherMode (true);
             m4.setLevel (12);
+            m4.spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Shine On You Crazy Diamond (Pts. 1-5)|Pink Floyd|")));
             snap (m4, "/tmp/ket-teacher.png");
         }
     }
