@@ -144,7 +144,7 @@ int main (int argc, char** argv)
             MainComponent m4 (false);
             auto& ts = m4.teacherStore();
             ts.classes.clear();
-            SchoolClass c; c.year = "2026"; c.name = "3A"; c.rounds = 2;
+            SchoolClass c; c.year = "2026/2027"; c.name = "3A"; c.rounds = 2;
             const char* names[] = { "Ania Kowalska", "Bartek Nowak", "Celina Wójcik", "Darek Lis", "Ewa Mazur", "Filip Zając" };
             int pts[] = { 6, 2, 11, 0, 4, 5 };
             for (int i = 0; i < 6; ++i) { Student st; st.name = juce::String (juce::CharPointer_UTF8 (names[i])); st.round = pts[i]; st.total = pts[i] + 3; if (i % 2 == 0) st.grades.add (5); c.students.push_back (st); }

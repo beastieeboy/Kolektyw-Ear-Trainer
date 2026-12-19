@@ -276,8 +276,11 @@ inline std::vector<float> iso31()
 // Bands chosen for learning: start from the most important ones (250 Hz, 1 kHz, 4 kHz) and add the next important ones.
 inline std::vector<float> importantBands (int n)
 {
-    static const float prio[] = { 250, 1000, 4000, 125, 500, 2000, 8000, 80, 630, 3150, 160, 1600, 6300, 315, 12500,
-                                  400, 800, 5000, 200, 1250, 2500, 10000, 63, 100, 50, 16000, 40, 31.5f, 25, 20, 20000 };
+    // Grzegorz's own TrainYourEars progression: each set keeps the previous bands and adds one
+    // (4: 125/800/4k/8k, 5: +200, 6: +2k, 7: +400, 8: +1.25k, 9: +12.5k, 10: +1k, 11: +315, 12: +2.5k,
+    //  13: +6.3k, 14: +630, 15: +3.15k, 16: +5k, then on to the 23 thirds 100 Hz..16 kHz, then all 31)
+    static const float prio[] = { 125, 800, 4000, 8000, 200, 2000, 400, 1250, 12500, 1000, 315, 2500, 6300, 630, 3150, 5000,
+                                  250, 500, 160, 1600, 10000, 100, 16000, 80, 63, 50, 40, 31.5f, 25, 20, 20000 };
     n = std::max (1, std::min (31, n));
     std::vector<float> v (prio, prio + n);
     std::sort (v.begin(), v.end());

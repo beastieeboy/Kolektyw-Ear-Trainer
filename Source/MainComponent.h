@@ -286,7 +286,11 @@ private:
     TeacherStore tstore;
     StudentList slist;
     juce::Viewport sview;
-    juce::ComboBox classBox;
+    juce::ComboBox classBox, yearBox;
+    std::unique_ptr<juce::FileChooser> chooser;
+    void classMenu();
+    void renameClassDialog();
+    void importClasses();
     juce::TextButton addClassBtn, addStudentBtn, newRoundBtn, csvBtn;
     ChoiceGrid viewGrid, stepGrid;
     juce::Label teacherTitle, roundLbl, stepLbl, teacherNote;

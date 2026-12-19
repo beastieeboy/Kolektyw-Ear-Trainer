@@ -37,12 +37,13 @@ const Zone* zoneFor (float f)
     return f >= 20000 ? &zones().back() : &zones().front();
 }
 
-// Level number n (1..50) -> "C.S": C correction points (1..5), S band set (1..10)
-static constexpr int kLevels = 50;
-static const int kBandSteps[10] = { 3, 4, 5, 6, 8, 10, 12, 15, 20, 31 };
-static int levelCorr (int n)  { return (n - 1) / 10 + 1; }
-static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % 10], levelCorr (n) + 1); }
-static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % 10 + 1); }
+// Level number n -> "C.S": C correction points (1..5), S band set (1..14), sets as in Grzegorz's TYE exercises
+static constexpr int kSteps = 14;
+static const int kBandSteps[kSteps] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 23, 31 };
+static constexpr int kLevels = 5 * kSteps;
+static int levelCorr (int n)  { return (n - 1) / kSteps + 1; }
+static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % kSteps], levelCorr (n) + 1); }
+static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % kSteps + 1); }
 
 juce::String hzName (float f)
 {
@@ -1110,18 +1111,28 @@ MainComponent::MainComponent (bool openAudio)
         const int id = classBox.getSelectedId();
         if (id > 0) { tstore.current = id - 1; tstore.save(); refreshTeacher(); }
     };
+    yearBox.setWantsKeyboardFocus (false);
+    yearBox.setTooltip (T ("Rok szkolny"));
+    yearBox.onChange = [this]
+    {
+        const auto y = yearBox.getText();
+        for (int i = 0; i < (int) tstore.classes.size(); ++i)
+            if (tstore.classes[(size_t) i].year == y) { tstore.current = i; break; }
+        tstore.save();
+        refreshTeacher();
+    };
     for (auto* b : { &addClassBtn, &addStudentBtn, &newRoundBtn, &csvBtn })
     {
         b->setWantsKeyboardFocus (false);
         b->getProperties().set ("fontSize", 13.5f);
         b->getProperties().set ("radius", 8.0f);
     }
-    addClassBtn.setButtonText (T ("+ Klasa"));
+    addClassBtn.setButtonText (T ("Klasa…"));
     addStudentBtn.setButtonText (T ("+ Uczeń"));
     newRoundBtn.setButtonText (T ("Nowa tura"));
     csvBtn.setButtonText (T ("Zapisz CSV"));
     csvBtn.setTooltip (T ("Zestawienie całej zabawy na Biurko (CSV)"));
-    addClassBtn.onClick = [this] { addClassDialog(); };
+    addClassBtn.onClick = [this] { classMenu(); };
     addStudentBtn.onClick = [this] { addStudentDialog(); };
     newRoundBtn.onClick = [this] { endRound(); };
     csvBtn.onClick = [this]
@@ -1145,7 +1156,7 @@ MainComponent::MainComponent (bool openAudio)
     sview.setScrollBarThickness (8);
     for (juce::Component* c : { (juce::Component*) &teacherTitle, (juce::Component*) &roundLbl, (juce::Component*) &classBox, (juce::Component*) &addClassBtn,
                                 (juce::Component*) &addStudentBtn, (juce::Component*) &newRoundBtn, (juce::Component*) &csvBtn, (juce::Component*) &viewGrid,
-                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview })
+                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview, (juce::Component*) &yearBox })
         addChildComponent (c);
     addAndMakeVisible (spotify);
     pages[PagePlayer] = { &srcCard, &optCard, &sourceGrid, &audioBtn, &routeHelp, &deviceInfo, &matchBtn, &autoEqBtn, &noChangeBtn };
@@ -1178,6 +1189,7 @@ MainComponent::MainComponent (bool openAudio)
     mk (gainLbl, "Wielkość zmiany"); mk (dirLbl, "Kierunek"); mk (qLbl, "Szerokość (Q)");
     std::vector<ChoiceGrid::Opt> bo;
     for (int n = 3; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
+    bo.push_back ({ T ("23"), 23 });
     bo.push_back ({ T ("31"), 31 });
     bandsGrid.setOptions (bo, 7);
     std::vector<ChoiceGrid::Opt> co;
@@ -1293,7 +1305,7 @@ MainComponent::MainComponent (bool openAudio)
         engine.prepare (48000.0);
     }
 
-    setLevel (props->getIntValue ("level6", 1));
+    setLevel (props->getIntValue ("level7", 1));
     setSize (teacherOn() ? 1620 : 1300, 860);
     refreshTeacher();
     setTeacherMode (teacherOn());
@@ -1404,7 +1416,7 @@ void MainComponent::setTeacherMode (bool on)
     refreshTeacher();
     for (juce::Component* c : { (juce::Component*) &teacherTitle, (juce::Component*) &roundLbl, (juce::Component*) &classBox, (juce::Component*) &addClassBtn,
                                 (juce::Component*) &addStudentBtn, (juce::Component*) &newRoundBtn, (juce::Component*) &csvBtn, (juce::Component*) &viewGrid,
-                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview })
+                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview, (juce::Component*) &yearBox })
         c->setVisible (on);
     // make room for the panel: widen the window if the screen allows it
     if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
@@ -1421,8 +1433,15 @@ void MainComponent::setTeacherMode (bool on)
 
 void MainComponent::refreshTeacher()
 {
+    const auto years = tstore.years();
+    const auto cy = tstore.currentYear();
+    yearBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < years.size(); ++i) yearBox.addItem (years[i], i + 1);
+    yearBox.setTextWhenNothingSelected (TeacherStore::thisSchoolYear());
+    if (years.contains (cy)) yearBox.setSelectedId (years.indexOf (cy) + 1, juce::dontSendNotification);
     classBox.clear (juce::dontSendNotification);
-    for (int i = 0; i < (int) tstore.classes.size(); ++i) classBox.addItem (tstore.classes[(size_t) i].label(), i + 1);
+    for (int i = 0; i < (int) tstore.classes.size(); ++i)
+        if (tstore.classes[(size_t) i].year == cy) classBox.addItem (tstore.classes[(size_t) i].name, i + 1);
     if (tstore.current >= 0) classBox.setSelectedId (tstore.current + 1, juce::dontSendNotification);
     else classBox.setTextWhenNothingSelected (T ("brak klasy"));
     auto* c = tstore.cls();
@@ -1481,10 +1500,82 @@ void MainComponent::endRound()
     }), false);
 }
 
+void MainComponent::classMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, T ("Nowa klasa…"));
+    m.addItem (2, T ("Zmień nazwę tej klasy…"), tstore.cls() != nullptr);
+    m.addItem (3, T ("Importuj klasy z pliku…"));
+    m.addSeparator();
+    m.addItem (4, T ("Usuń tę klasę"), tstore.cls() != nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addClassBtn), [this] (int r)
+    {
+        if (r == 1) addClassDialog();
+        if (r == 2) renameClassDialog();
+        if (r == 3) importClasses();
+        if (r == 4 && tstore.cls() != nullptr)
+        {
+            dialog = std::make_unique<juce::AlertWindow> (T ("Usunąć klasę?"), tstore.cls()->label() + T (" zniknie razem z uczniami i punktami. Zapisz wcześniej CSV, jeśli chcesz zachować wyniki."), juce::MessageBoxIconType::WarningIcon);
+            dialog->addButton (T ("Usuń"), 1);
+            dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int rr)
+            {
+                if (rr == 1 && tstore.cls() != nullptr)
+                {
+                    tstore.classes.erase (tstore.classes.begin() + tstore.current);
+                    tstore.current = tstore.classes.empty() ? -1 : 0;
+                    tstore.save();
+                    refreshTeacher();
+                }
+                juce::MessageManager::callAsync ([this] { dialog.reset(); });
+            }), false);
+        }
+    });
+}
+
+void MainComponent::renameClassDialog()
+{
+    auto* c = tstore.cls();
+    if (c == nullptr) return;
+    dialog = std::make_unique<juce::AlertWindow> (T ("Zmień nazwę klasy"), juce::String(), juce::MessageBoxIconType::NoIcon);
+    dialog->addTextEditor ("year", c->year, T ("Rok szkolny"));
+    dialog->addTextEditor ("name", c->name, T ("Klasa"));
+    dialog->addButton (T ("Zapisz"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    {
+        if (r == 1)
+            if (auto* cc = tstore.cls())
+            {
+                const auto y = dialog->getTextEditorContents ("year").trim(), n = dialog->getTextEditorContents ("name").trim();
+                if (y.isNotEmpty()) cc->year = y;
+                if (n.isNotEmpty()) cc->name = n;
+                tstore.save();
+                refreshTeacher();
+            }
+        juce::MessageManager::callAsync ([this] { dialog.reset(); });
+    }), false);
+}
+
+void MainComponent::importClasses()
+{
+    chooser = std::make_unique<juce::FileChooser> (T ("Wybierz plik z klasami (klasy.json)"),
+                                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.json");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+    {
+        const auto f = fc.getResult();
+        if (! f.existsAsFile()) return;
+        const int n = tstore.importFrom (f);
+        tstore.save();
+        refreshTeacher();
+        teacherNote.setText (T ("Zaimportowano uczniów: ") + juce::String (n), juce::dontSendNotification);
+    });
+}
+
 void MainComponent::addClassDialog()
 {
-    dialog = std::make_unique<juce::AlertWindow> (T ("Nowa klasa"), T ("Rok i nazwa klasy, np. 2026 i 3A"), juce::MessageBoxIconType::NoIcon);
-    dialog->addTextEditor ("year", juce::String (juce::Time::getCurrentTime().getYear()), T ("Rok"));
+    dialog = std::make_unique<juce::AlertWindow> (T ("Nowa klasa"), T ("Rok szkolny i nazwa klasy, np. 2026/2027 i 3A"), juce::MessageBoxIconType::NoIcon);
+    dialog->addTextEditor ("year", tstore.currentYear().isNotEmpty() ? tstore.currentYear() : TeacherStore::thisSchoolYear(), T ("Rok szkolny"));
     dialog->addTextEditor ("name", {}, T ("Klasa"));
     dialog->addButton (T ("Dodaj"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -1582,7 +1673,7 @@ void MainComponent::saveSettings()
     props->setValue ("outDev", outChoice);
     props->setValue ("teacher", teacherBtn.getToggleState());
     props->setValue ("teacherStep", stepGrid.getSelected());
-    props->setValue ("level6", level);
+    props->setValue ("level7", level);
     props->saveIfNeeded();
 }
 
@@ -2007,13 +2098,15 @@ void MainComponent::layoutTeacher (juce::Rectangle<int> tp)
     teacherTitle.setBounds (t);
     r.removeFromTop (8);
     auto c = r.removeFromTop (30);
-    addClassBtn.setBounds (c.removeFromRight (78));
+    addClassBtn.setBounds (c.removeFromRight (70));
     c.removeFromRight (6);
+    yearBox.setBounds (c.removeFromLeft (112));
+    c.removeFromLeft (6);
     classBox.setBounds (c);
     r.removeFromTop (8);
     viewGrid.setBounds (r.removeFromTop (30));
     r.removeFromTop (8);
-    auto sp = r.removeFromBottom (54);
+    auto sp = r.removeFromBottom (70);
     spotify.setBounds (sp);
     r.removeFromBottom (10);
     teacherNote.setBounds (r.removeFromBottom (36));
@@ -2102,7 +2195,7 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     resultView.setBounds (row1);
 
     m.removeFromTop (14);
-    auto bottom = m.removeFromBottom (54);
+    auto bottom = m.removeFromBottom (70);
     if (! teacherOn()) { spotify.setBounds (bottom.removeFromRight (310)); bottom.removeFromRight (14); }
     hint.setBounds (bottom);
     m.removeFromBottom (4);

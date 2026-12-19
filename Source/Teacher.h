@@ -30,16 +30,55 @@ public:
     std::vector<SchoolClass> classes;
     int current = -1;
 
+    // school year like 2026/2027 (from September on the new one starts)
+    static juce::String thisSchoolYear()
+    {
+        const auto t = juce::Time::getCurrentTime();
+        const int y = t.getMonth() >= 8 ? t.getYear() : t.getYear() - 1;
+        return juce::String (y) + "/" + juce::String (y + 1);
+    }
+    juce::StringArray years() const
+    {
+        juce::StringArray y;
+        for (auto& c : classes) y.addIfNotAlreadyThere (c.year);
+        y.sort (false);
+        return y;
+    }
+    juce::String currentYear() const { return juce::isPositiveAndBelow (current, (int) classes.size()) ? classes[(size_t) current].year : juce::String(); }
+
+    // merge another klasy.json: new classes are added, known classes get the missing students
+    int importFrom (const juce::File& f)
+    {
+        TeacherStore other;
+        other.parse (juce::JSON::parse (f.loadFileAsString()));
+        int added = 0;
+        for (auto& oc : other.classes)
+        {
+            SchoolClass* mine = nullptr;
+            for (auto& c : classes) if (c.year == oc.year && c.name == oc.name) mine = &c;
+            if (mine == nullptr) { classes.push_back (oc); added += (int) oc.students.size(); continue; }
+            for (auto& s : oc.students)
+            {
+                bool have = false;
+                for (auto& m : mine->students) have |= m.name == s.name;
+                if (! have) { mine->students.push_back (s); ++added; }
+            }
+        }
+        if (current < 0 && ! classes.empty()) current = 0;
+        return added;
+    }
+
     static juce::File file()
     {
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                    .getChildFile ("Application Support").getChildFile ("Kolektyw Ear Trainer").getChildFile ("klasy.json");
     }
 
-    void load()
+    void load() { parse (juce::JSON::parse (file().loadFileAsString())); }
+
+    void parse (const juce::var& v)
     {
         classes.clear(); current = -1;
-        auto v = juce::JSON::parse (file().loadFileAsString());
         if (auto* arr = v["classes"].getArray())
             for (auto& c : *arr)
             {
@@ -241,27 +280,60 @@ public:
             b->onClick = [this, i] { command (i); };
             addAndMakeVisible (b);
         }
-        track.setColour (juce::Label::textColourId, col::muted);
-        track.setFont (juce::FontOptions (12.5f));
+        for (auto* l : { &track, &tPos, &tDur })
+        {
+            l->setColour (juce::Label::textColourId, col::muted);
+            l->setFont (juce::FontOptions (12.5f));
+            l->setBorderSize ({});
+            addAndMakeVisible (l);
+        }
         track.setJustificationType (juce::Justification::centredLeft);
+        tPos.setJustificationType (juce::Justification::centredLeft);
+        tDur.setJustificationType (juce::Justification::centredRight);
         track.setText ("Spotify", juce::dontSendNotification);
-        addAndMakeVisible (track);
+        tPos.setText ("0:00", juce::dontSendNotification);
+        tDur.setText ("0:00", juce::dontSendNotification);
+        seek.setSliderStyle (juce::Slider::LinearHorizontal);
+        seek.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        seek.setRange (0.0, 1.0, 1.0);
+        seek.setWantsKeyboardFocus (false);
+        seek.setTooltip (juce::String (juce::CharPointer_UTF8 ("Przewijanie utworu w Spotify")));
+        seek.onDragStart = [this] { dragging = true; };
+        seek.onDragEnd = [this]
+        {
+            dragging = false;
+            const int p = (int) seek.getValue();
+            run ({ "if application \"Spotify\" is running then", "tell application \"Spotify\" to set player position to " + juce::String (p), "end if" });
+            hold = 2;
+        };
+        seek.onValueChange = [this] { tPos.setText (fmt ((int) seek.getValue()), juce::dontSendNotification); };
+        addAndMakeVisible (seek);
+        startTimer (1000);
     }
     ~SpotifyBar() override { stopTimer(); }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        auto row = r.removeFromBottom (30);
+        track.setBounds (r.removeFromTop (16));
+        auto sr = r.removeFromTop (22);
+        tPos.setBounds (sr.removeFromLeft (38));
+        tDur.setBounds (sr.removeFromRight (38));
+        seek.setBounds (sr);
+        r.removeFromTop (2);
+        auto row = r.removeFromTop (30);
         const int w = (row.getWidth() - 4 * 5) / 5;
         for (int i = 0; i < 5; ++i) { btns[i]->setBounds (row.removeFromLeft (w)); row.removeFromLeft (5); }
-        track.setBounds (r);
     }
 
 private:
     juce::OwnedArray<juce::TextButton> btns;
-    juce::Label track;
-    bool polling = false;
+    juce::Label track, tPos, tDur;
+    juce::Slider seek;
+    bool dragging = false, busy = false;
+    int hold = 0;
+
+    static juce::String fmt (int s) { return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2); }
 
     static void run (juce::StringArray script, std::function<void (juce::String)> done = {})
     {
@@ -281,20 +353,40 @@ private:
         static const char* cmds[] = { "set player position to (player position - 10)", "previous track", "playpause", "next track", "set player position to (player position + 10)" };
         run ({ "if application \"Spotify\" is running then", "tell application \"Spotify\" to " + juce::String (cmds[i]), "end if" },
              [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String) { if (safe) safe->poll(); });
-        if (! polling) { polling = true; startTimer (3000); }
     }
 
-    void timerCallback() override { poll(); }
+    void timerCallback() override
+    {
+#if JUCE_MAC
+        if (hold > 0) { --hold; return; }
+        poll();
+#endif
+    }
+
     void poll()
     {
+        if (busy) return;
+        busy = true;
         run ({ "if application \"Spotify\" is running then",
-               "tell application \"Spotify\" to return (name of current track) & \"  \" & (artist of current track)",
+               "tell application \"Spotify\" to return ((round (player position)) as string) & \"|\" & ((duration of current track) as string) & \"|\" & (name of current track) & \"|\" & (artist of current track)",
                "end if" },
              [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String s)
              {
                  if (safe == nullptr) return;
-                 const auto t = s.isEmpty() ? juce::String ("Spotify") : s;
+                 safe->busy = false;
+                 juce::StringArray p; p.addTokens (s, "|", {});
+                 if (p.size() < 4) { safe->track.setText ("Spotify", juce::dontSendNotification); return; }
+                 const int pos = p[0].getIntValue();
+                 const int dur = (int) (p[1].getLargeIntValue() / 1000);
+                 const auto t = p[2] + "  " + p[3];
                  if (safe->track.getText() != t) safe->track.setText (t, juce::dontSendNotification);
+                 safe->tDur.setText (fmt (dur), juce::dontSendNotification);
+                 if (! safe->dragging && dur > 0)
+                 {
+                     safe->seek.setRange (0.0, (double) dur, 1.0);
+                     safe->seek.setValue (juce::jlimit (0, dur, pos), juce::dontSendNotification);
+                     safe->tPos.setText (fmt (pos), juce::dontSendNotification);
+                 }
              });
     }
 };
