@@ -140,6 +140,20 @@ int main (int argc, char** argv)
         snap (m2, "/tmp/ket31.png");
         MainComponent m3 (false);
         m3.setLevel (1); m3.board.toggle (0, 1); m3.checkAnswer(); snap (m3, "/tmp/ket1.png");
+        {
+            MainComponent m4 (false);
+            auto& ts = m4.teacherStore();
+            ts.classes.clear();
+            SchoolClass c; c.year = "2026"; c.name = "3A"; c.rounds = 2;
+            const char* names[] = { "Ania Kowalska", "Bartek Nowak", "Celina Wójcik", "Darek Lis", "Ewa Mazur", "Filip Zając" };
+            int pts[] = { 6, 2, 11, 0, 4, 5 };
+            for (int i = 0; i < 6; ++i) { Student st; st.name = juce::String (juce::CharPointer_UTF8 (names[i])); st.round = pts[i]; st.total = pts[i] + 3; if (i % 2 == 0) st.grades.add (5); c.students.push_back (st); }
+            ts.classes.push_back (c); ts.current = 0;
+            m4.setSize (1620, 860);
+            m4.setTeacherMode (true);
+            m4.setLevel (12);
+            snap (m4, "/tmp/ket-teacher.png");
+        }
     }
 
     // 7. app icon + logo preview

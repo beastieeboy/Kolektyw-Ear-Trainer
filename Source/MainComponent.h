@@ -6,6 +6,7 @@
 #include <functional>
 #include "Dsp.h"
 #include "Logo.h"
+#include "Teacher.h"
 
 namespace sl
 {
@@ -279,7 +280,32 @@ private:
     ChoiceGrid sourceGrid;
     juce::TextButton audioBtn;
     juce::Label deviceInfo, routeHelp;
-    juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn, glassBtn;
+    juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn, glassBtn, teacherBtn;
+
+    // teacher mode (right panel)
+    TeacherStore tstore;
+    StudentList slist;
+    juce::Viewport sview;
+    juce::ComboBox classBox;
+    juce::TextButton addClassBtn, addStudentBtn, newRoundBtn, csvBtn;
+    ChoiceGrid viewGrid, stepGrid;
+    juce::Label teacherTitle, roundLbl, stepLbl, teacherNote;
+    SpotifyBar spotify;
+    juce::Rectangle<float> teacherPanel;
+    std::unique_ptr<juce::AlertWindow> dialog;
+    int awardCount = 0;
+    bool teacherOn() const { return teacherBtn.getToggleState(); }
+    void refreshTeacher();
+    void addClassDialog();
+    void addStudentDialog (int renameIdx = -1);
+    void studentMenu (int i);
+    void award (int i, int delta);
+    void endRound();
+    void layoutTeacher (juce::Rectangle<int>);
+public:
+    void setTeacherMode (bool on);
+    TeacherStore& teacherStore() { return tstore; }
+private:
 
     // page 2: exercise
     Card levelCard, designCard;

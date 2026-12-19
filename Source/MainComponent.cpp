@@ -78,6 +78,15 @@ Look::Look()
     setColour (juce::ComboBox::textColourId, col::text);
     setColour (juce::ComboBox::outlineColourId, col::edge);
     setColour (juce::ComboBox::arrowColourId, col::muted);
+    setColour (juce::AlertWindow::textColourId, col::text);
+    setColour (juce::AlertWindow::outlineColourId, col::edge);
+    setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff1f2023));
+    setColour (juce::TextEditor::textColourId, col::text);
+    setColour (juce::TextEditor::outlineColourId, col::edge);
+    setColour (juce::TextEditor::focusedOutlineColourId, col::gold);
+    setColour (juce::TextEditor::highlightColourId, col::gold.withAlpha (0.35f));
+    setColour (juce::CaretComponent::caretColourId, col::gold);
+    setColour (juce::ScrollBar::thumbColourId, juce::Colours::white.withAlpha (0.25f));
     setColour (juce::TooltipWindow::backgroundColourId, col::solid);
     setColour (juce::TooltipWindow::textColourId, col::text);
     setColour (juce::ListBox::backgroundColourId, col::solid);
@@ -1079,6 +1088,66 @@ MainComponent::MainComponent (bool openAudio)
     noChangeBtn.setButtonText (T ("Pytania bez zmiany"));
     noChangeBtn.onClick = [this] { saveSettings(); };
     for (auto* b : { &matchBtn, &autoEqBtn, &noChangeBtn }) b->setWantsKeyboardFocus (false);
+    teacherBtn.setButtonText (T ("Tryb nauczyciela"));
+    teacherBtn.setWantsKeyboardFocus (false);
+    teacherBtn.onClick = [this] { setTeacherMode (teacherBtn.getToggleState()); saveSettings(); };
+    addAndMakeVisible (teacherBtn);
+
+    // ---- teacher panel
+    tstore.load();
+    teacherTitle.setText (T ("Tryb nauczyciela"), juce::dontSendNotification);
+    styleLabel (teacherTitle, 17.0f, col::text, true);
+    styleLabel (roundLbl, 14.0f, col::gold, true);
+    roundLbl.setJustificationType (juce::Justification::centredRight);
+    styleLabel (stepLbl, 13.5f, col::muted);
+    stepLbl.setText (T ("Poziom w górę co"), juce::dontSendNotification);
+    styleLabel (teacherNote, 13.0f, col::muted);
+    teacherNote.setJustificationType (juce::Justification::topLeft);
+    teacherNote.setText (T ("Klik na uczniu = +1 za dobrą odpowiedź. 5 pkt w turze = (5), 10 pkt = (6). Prawy klik: zmień imię, usuń."), juce::dontSendNotification);
+    classBox.setWantsKeyboardFocus (false);
+    classBox.onChange = [this]
+    {
+        const int id = classBox.getSelectedId();
+        if (id > 0) { tstore.current = id - 1; tstore.save(); refreshTeacher(); }
+    };
+    for (auto* b : { &addClassBtn, &addStudentBtn, &newRoundBtn, &csvBtn })
+    {
+        b->setWantsKeyboardFocus (false);
+        b->getProperties().set ("fontSize", 13.5f);
+        b->getProperties().set ("radius", 8.0f);
+    }
+    addClassBtn.setButtonText (T ("+ Klasa"));
+    addStudentBtn.setButtonText (T ("+ Uczeń"));
+    newRoundBtn.setButtonText (T ("Nowa tura"));
+    csvBtn.setButtonText (T ("Zapisz CSV"));
+    csvBtn.setTooltip (T ("Zestawienie całej zabawy na Biurko (CSV)"));
+    addClassBtn.onClick = [this] { addClassDialog(); };
+    addStudentBtn.onClick = [this] { addStudentDialog(); };
+    newRoundBtn.onClick = [this] { endRound(); };
+    csvBtn.onClick = [this]
+    {
+        auto f = tstore.exportCsv();
+        teacherNote.setText (f.existsAsFile() ? T ("Zapisane na Biurku: ") + f.getFileName() : T ("Najpierw wybierz klasę."), juce::dontSendNotification);
+    };
+    viewGrid.setOptions ({ { T ("Ta tura"), 1 }, { T ("Zestawienie"), 2 } });
+    viewGrid.fontSize = 14.0f;
+    viewGrid.setSelected (1, false);
+    viewGrid.onChange = [this] (int id) { slist.summary = id == 2; slist.repaint(); };
+    stepGrid.setOptions ({ { "1", 1 }, { "3", 3 }, { "5", 5 }, { T ("nie"), 0 } });
+    stepGrid.fontSize = 14.0f;
+    stepGrid.onChange = [this] (int) { saveSettings(); };
+    slist.store = &tstore;
+    slist.onPlus = [this] (int i) { award (i, 1); };
+    slist.onMinus = [this] (int i) { award (i, -1); };
+    slist.onMenu = [this] (int i) { studentMenu (i); };
+    sview.setViewedComponent (&slist, false);
+    sview.setScrollBarsShown (true, false);
+    sview.setScrollBarThickness (8);
+    for (juce::Component* c : { (juce::Component*) &teacherTitle, (juce::Component*) &roundLbl, (juce::Component*) &classBox, (juce::Component*) &addClassBtn,
+                                (juce::Component*) &addStudentBtn, (juce::Component*) &newRoundBtn, (juce::Component*) &csvBtn, (juce::Component*) &viewGrid,
+                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview })
+        addChildComponent (c);
+    addAndMakeVisible (spotify);
     pages[PagePlayer] = { &srcCard, &optCard, &sourceGrid, &audioBtn, &routeHelp, &deviceInfo, &matchBtn, &autoEqBtn, &noChangeBtn };
 
     // ---- page 2: exercise designer
@@ -1199,6 +1268,8 @@ MainComponent::MainComponent (bool openAudio)
     autoEqBtn.setToggleState (props->getBoolValue ("autoEq", false), juce::dontSendNotification);
     noChangeBtn.setToggleState (props->getBoolValue ("noChange", true), juce::dontSendNotification);
     glassBtn.setToggleState (props->getBoolValue ("vibrancy", true), juce::dontSendNotification);
+    teacherBtn.setToggleState (props->getBoolValue ("teacher", false), juce::dontSendNotification);
+    stepGrid.setSelected (props->getIntValue ("teacherStep", 3), false);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
     outChoice = props->getValue ("outDev", {});
     engine.source = sourceGrid.getSelected() - 1;
@@ -1223,7 +1294,9 @@ MainComponent::MainComponent (bool openAudio)
     }
 
     setLevel (props->getIntValue ("level6", 1));
-    setSize (1300, 840);
+    setSize (teacherOn() ? 1620 : 1300, 860);
+    refreshTeacher();
+    setTeacherMode (teacherOn());
     showPage (PageTraining);
     startTimerHz (30);
 }
@@ -1324,6 +1397,175 @@ void MainComponent::applyOutput()
     deviceManager.setAudioDeviceSetup (setup, true);
 }
 
+// ---------------- teacher mode ----------------
+void MainComponent::setTeacherMode (bool on)
+{
+    teacherBtn.setToggleState (on, juce::dontSendNotification);
+    refreshTeacher();
+    for (juce::Component* c : { (juce::Component*) &teacherTitle, (juce::Component*) &roundLbl, (juce::Component*) &classBox, (juce::Component*) &addClassBtn,
+                                (juce::Component*) &addStudentBtn, (juce::Component*) &newRoundBtn, (juce::Component*) &csvBtn, (juce::Component*) &viewGrid,
+                                (juce::Component*) &stepGrid, (juce::Component*) &stepLbl, (juce::Component*) &teacherNote, (juce::Component*) &sview })
+        c->setVisible (on);
+    // make room for the panel: widen the window if the screen allows it
+    if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
+    {
+        const int want = on ? 1640 : 1300;
+        int maxW = 3000;
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (w->getScreenBounds())) maxW = d->userArea.getWidth();
+        const int nw = juce::jlimit (1240, maxW, want);
+        if ((on && w->getWidth() < nw) || (! on && w->getWidth() > 1300 && w->getWidth() <= 1640)) w->setSize (nw, w->getHeight());
+    }
+    resized();
+    repaint();
+}
+
+void MainComponent::refreshTeacher()
+{
+    classBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < (int) tstore.classes.size(); ++i) classBox.addItem (tstore.classes[(size_t) i].label(), i + 1);
+    if (tstore.current >= 0) classBox.setSelectedId (tstore.current + 1, juce::dontSendNotification);
+    else classBox.setTextWhenNothingSelected (T ("brak klasy"));
+    auto* c = tstore.cls();
+    roundLbl.setText (c ? T ("Tura ") + juce::String (c->rounds) : juce::String(), juce::dontSendNotification);
+    slist.setSize (juce::jmax (10, sview.getWidth() - 10), juce::jmax (sview.getHeight(), slist.rows() * StudentList::rowH));
+    slist.repaint();
+}
+
+void MainComponent::award (int i, int delta)
+{
+    auto* c = tstore.cls();
+    if (c == nullptr || ! juce::isPositiveAndBelow (i, (int) c->students.size())) return;
+    auto& s = c->students[(size_t) i];
+    if (delta < 0 && s.round <= 0) return;
+    const int before = gradeFor (s.round);
+    s.round += delta;
+    s.total = juce::jmax (0, s.total + delta);
+    tstore.save();
+    refreshTeacher();
+    const int after = gradeFor (s.round);
+    if (delta > 0)
+    {
+        teacherNote.setText (after > before ? s.name + T (" dostaje ocenę ") + juce::String (after) + "!" : s.name + T (": +1, w tej turze ") + juce::String (s.round),
+                             juce::dontSendNotification);
+        ++awardCount;
+        const int step = stepGrid.getSelected();
+        if (step > 0 && awardCount % step == 0 && level < kLevels) setLevel (level + 1);
+    }
+    else
+    {
+        teacherNote.setText (s.name + T (": cofnięty punkt"), juce::dontSendNotification);
+        awardCount = juce::jmax (0, awardCount - 1);
+    }
+}
+
+void MainComponent::endRound()
+{
+    auto* c = tstore.cls();
+    if (c == nullptr) return;
+    dialog = std::make_unique<juce::AlertWindow> (T ("Nowa tura"), T ("Zakończyć turę ") + juce::String (c->rounds) + T ("? Oceny z tej tury trafią do zestawienia, punkty tury się wyzerują."), juce::MessageBoxIconType::NoIcon);
+    dialog->addButton (T ("Zakończ turę"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    {
+        if (r == 1)
+            if (auto* cc = tstore.cls())
+            {
+                for (auto& s : cc->students) { if (gradeFor (s.round) > 0) s.grades.add (gradeFor (s.round)); s.round = 0; }
+                cc->rounds++;
+                awardCount = 0;
+                tstore.save();
+                refreshTeacher();
+                teacherNote.setText (T ("Tura ") + juce::String (cc->rounds) + T (". Punkty od zera, zestawienie zostaje."), juce::dontSendNotification);
+            }
+        juce::MessageManager::callAsync ([this] { dialog.reset(); });
+    }), false);
+}
+
+void MainComponent::addClassDialog()
+{
+    dialog = std::make_unique<juce::AlertWindow> (T ("Nowa klasa"), T ("Rok i nazwa klasy, np. 2026 i 3A"), juce::MessageBoxIconType::NoIcon);
+    dialog->addTextEditor ("year", juce::String (juce::Time::getCurrentTime().getYear()), T ("Rok"));
+    dialog->addTextEditor ("name", {}, T ("Klasa"));
+    dialog->addButton (T ("Dodaj"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    {
+        if (r == 1)
+        {
+            SchoolClass c;
+            c.year = dialog->getTextEditorContents ("year").trim();
+            c.name = dialog->getTextEditorContents ("name").trim();
+            if (c.name.isNotEmpty())
+            {
+                tstore.classes.push_back (c);
+                tstore.current = (int) tstore.classes.size() - 1;
+                tstore.save();
+                refreshTeacher();
+            }
+        }
+        juce::MessageManager::callAsync ([this] { dialog.reset(); });
+    }), false);
+}
+
+void MainComponent::addStudentDialog (int renameIdx)
+{
+    auto* c = tstore.cls();
+    if (c == nullptr) { addClassDialog(); return; }
+    const bool rename = juce::isPositiveAndBelow (renameIdx, (int) c->students.size());
+    dialog = std::make_unique<juce::AlertWindow> (rename ? T ("Zmień imię") : T ("Nowy uczeń"),
+                                                  rename ? juce::String() : T ("Imię i nazwisko. Kilku naraz: oddziel przecinkami."), juce::MessageBoxIconType::NoIcon);
+    dialog->addTextEditor ("name", rename ? c->students[(size_t) renameIdx].name : juce::String(), T ("Uczeń"));
+    dialog->addButton (rename ? T ("Zapisz") : T ("Dodaj"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, renameIdx, rename] (int r)
+    {
+        auto* cc = tstore.cls();
+        if (r == 1 && cc != nullptr)
+        {
+            const auto txt = dialog->getTextEditorContents ("name").trim();
+            if (rename) { if (txt.isNotEmpty()) cc->students[(size_t) renameIdx].name = txt; }
+            else
+            {
+                juce::StringArray names; names.addTokens (txt, ",;\n", {});
+                for (auto& n : names) if (n.trim().isNotEmpty()) { Student s; s.name = n.trim(); cc->students.push_back (s); }
+            }
+            tstore.save();
+            refreshTeacher();
+        }
+        juce::MessageManager::callAsync ([this] { dialog.reset(); });
+    }), false);
+}
+
+void MainComponent::studentMenu (int i)
+{
+    juce::PopupMenu m;
+    m.addItem (1, T ("Zmień imię"));
+    m.addItem (2, T ("Usuń z listy"));
+    m.showMenuAsync (juce::PopupMenu::Options(), [this, i] (int r)
+    {
+        auto* c = tstore.cls();
+        if (c == nullptr || ! juce::isPositiveAndBelow (i, (int) c->students.size())) return;
+        if (r == 1) addStudentDialog (i);
+        if (r == 2)
+        {
+            dialog = std::make_unique<juce::AlertWindow> (T ("Usunąć ucznia?"), c->students[(size_t) i].name + T (" zniknie z listy razem z punktami."), juce::MessageBoxIconType::WarningIcon);
+            dialog->addButton (T ("Usuń"), 1);
+            dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, i] (int rr)
+            {
+                auto* cc = tstore.cls();
+                if (rr == 1 && cc != nullptr && juce::isPositiveAndBelow (i, (int) cc->students.size()))
+                {
+                    cc->students.erase (cc->students.begin() + i);
+                    tstore.save();
+                    refreshTeacher();
+                }
+                juce::MessageManager::callAsync ([this] { dialog.reset(); });
+            }), false);
+        }
+    });
+}
+
 void MainComponent::saveSettings()
 {
     if (! props) return;
@@ -1338,6 +1580,8 @@ void MainComponent::saveSettings()
     props->setValue ("vibrancy", glassBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
     props->setValue ("outDev", outChoice);
+    props->setValue ("teacher", teacherBtn.getToggleState());
+    props->setValue ("teacherStep", stepGrid.getSelected());
     props->setValue ("level6", level);
     props->saveIfNeeded();
 }
@@ -1676,6 +1920,7 @@ void MainComponent::paint (juce::Graphics& g)
     }
     for (juce::Component* c : { (juce::Component*) &listenBox, (juce::Component*) &view, (juce::Component*) &resultView, (juce::Component*) &board })
         shadow (c->getBounds().toFloat(), 18.0f);
+    if (! teacherPanel.isEmpty()) { shadow (teacherPanel, 22.0f); glass (g, teacherPanel, 22.0f, 1.0f, false); }
     shadow (ioPill, ioPill.getHeight() * 0.5f);
     glass (g, ioPill, ioPill.getHeight() * 0.5f, 1.0f, false);
 }
@@ -1725,8 +1970,8 @@ void MainComponent::resized()
     sub (qLbl, qGrid, gh);
     (void) lab;
 
-    auto g4 = group (4 * 28 + 18);
-    for (auto* b : { &noChangeBtn, &matchBtn, &autoEqBtn, &glassBtn }) b->setBounds (g4.removeFromTop (28));
+    auto g4 = group (5 * 26 + 16);
+    for (auto* b : { &teacherBtn, &noChangeBtn, &matchBtn, &autoEqBtn, &glassBtn }) b->setBounds (g4.removeFromTop (26));
     if (L.getHeight() > 60) { groups.push_back (L.toFloat()); hintView.setBounds (L); hintView.setVisible (true); }
     else hintView.setVisible (false);
 
@@ -1743,7 +1988,48 @@ void MainComponent::resized()
     outGain.setBounds (iin.withSizeKeepingCentre (iin.getWidth(), 24));
     info.setBounds (top.withTrimmedRight (12));
     m.removeFromTop (14);
+    if (teacherOn())
+    {
+        auto tp = m.removeFromRight (330);
+        m.removeFromRight (14);
+        layoutTeacher (tp);
+    }
+    else teacherPanel = {};
     layoutTraining (m);
+}
+
+void MainComponent::layoutTeacher (juce::Rectangle<int> tp)
+{
+    teacherPanel = tp.toFloat();
+    auto r = tp.reduced (14, 14);
+    auto t = r.removeFromTop (26);
+    roundLbl.setBounds (t.removeFromRight (80));
+    teacherTitle.setBounds (t);
+    r.removeFromTop (8);
+    auto c = r.removeFromTop (30);
+    addClassBtn.setBounds (c.removeFromRight (78));
+    c.removeFromRight (6);
+    classBox.setBounds (c);
+    r.removeFromTop (8);
+    viewGrid.setBounds (r.removeFromTop (30));
+    r.removeFromTop (8);
+    auto sp = r.removeFromBottom (54);
+    spotify.setBounds (sp);
+    r.removeFromBottom (10);
+    teacherNote.setBounds (r.removeFromBottom (36));
+    r.removeFromBottom (4);
+    auto st = r.removeFromBottom (28);
+    stepLbl.setBounds (st.removeFromLeft (118));
+    stepGrid.setBounds (st);
+    r.removeFromBottom (8);
+    auto bb = r.removeFromBottom (30);
+    const int w3 = (bb.getWidth() - 12) / 3;
+    addStudentBtn.setBounds (bb.removeFromLeft (w3)); bb.removeFromLeft (6);
+    newRoundBtn.setBounds (bb.removeFromLeft (w3)); bb.removeFromLeft (6);
+    csvBtn.setBounds (bb);
+    r.removeFromBottom (8);
+    sview.setBounds (r);
+    slist.setSize (r.getWidth() - 10, juce::jmax (r.getHeight(), slist.rows() * StudentList::rowH));
 }
 
 void MainComponent::layoutPlayer (juce::Rectangle<int> m)
@@ -1816,7 +2102,9 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     resultView.setBounds (row1);
 
     m.removeFromTop (14);
-    hint.setBounds (m.removeFromBottom (40));
+    auto bottom = m.removeFromBottom (54);
+    if (! teacherOn()) { spotify.setBounds (bottom.removeFromRight (310)); bottom.removeFromRight (14); }
+    hint.setBounds (bottom);
     m.removeFromBottom (4);
     if (toolGrid.isVisible())
     {

@@ -1,0 +1,301 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "Logo.h"
+
+namespace sl
+{
+// ---------------- Teacher mode data ----------------
+struct Student
+{
+    juce::String name;
+    int total = 0;              // all plus points ever (whole game)
+    int round = 0;              // plus points in the current round
+    juce::Array<int> grades;    // grades earned in finished rounds
+};
+
+struct SchoolClass
+{
+    juce::String year, name;
+    std::vector<Student> students;
+    int rounds = 1;             // current round number
+    juce::String label() const { return year + " " + name; }
+};
+
+// 5 points in a round = grade 5, 10 points = grade 6.
+inline int gradeFor (int roundPts) { return roundPts >= 10 ? 6 : roundPts >= 5 ? 5 : 0; }
+
+class TeacherStore
+{
+public:
+    std::vector<SchoolClass> classes;
+    int current = -1;
+
+    static juce::File file()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                   .getChildFile ("Application Support").getChildFile ("Kolektyw Ear Trainer").getChildFile ("klasy.json");
+    }
+
+    void load()
+    {
+        classes.clear(); current = -1;
+        auto v = juce::JSON::parse (file().loadFileAsString());
+        if (auto* arr = v["classes"].getArray())
+            for (auto& c : *arr)
+            {
+                SchoolClass sc;
+                sc.year = c["year"].toString(); sc.name = c["name"].toString();
+                sc.rounds = juce::jmax (1, (int) c["rounds"]);
+                if (auto* st = c["students"].getArray())
+                    for (auto& s : *st)
+                    {
+                        Student x;
+                        x.name = s["name"].toString(); x.total = (int) s["total"]; x.round = (int) s["round"];
+                        if (auto* g = s["grades"].getArray()) for (auto& gv : *g) x.grades.add ((int) gv);
+                        sc.students.push_back (x);
+                    }
+                classes.push_back (sc);
+            }
+        current = classes.empty() ? -1 : juce::jlimit (0, (int) classes.size() - 1, (int) v["current"]);
+    }
+
+    void save() const
+    {
+        juce::Array<juce::var> arr;
+        for (auto& c : classes)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("year", c.year); o->setProperty ("name", c.name); o->setProperty ("rounds", c.rounds);
+            juce::Array<juce::var> st;
+            for (auto& s : c.students)
+            {
+                auto* so = new juce::DynamicObject();
+                so->setProperty ("name", s.name); so->setProperty ("total", s.total); so->setProperty ("round", s.round);
+                juce::Array<juce::var> g; for (int x : s.grades) g.add (x);
+                so->setProperty ("grades", g);
+                st.add (juce::var (so));
+            }
+            o->setProperty ("students", st);
+            arr.add (juce::var (o));
+        }
+        auto* root = new juce::DynamicObject();
+        root->setProperty ("classes", arr);
+        root->setProperty ("current", current);
+        file().getParentDirectory().createDirectory();
+        file().replaceWithText (juce::JSON::toString (juce::var (root)));
+    }
+
+    SchoolClass* cls() { return juce::isPositiveAndBelow (current, (int) classes.size()) ? &classes[(size_t) current] : nullptr; }
+
+    // CSV summary of the whole game for the current class (Excel/Sheets with ; separator)
+    juce::File exportCsv() const
+    {
+        if (! juce::isPositiveAndBelow (current, (int) classes.size())) return {};
+        auto& c = classes[(size_t) current];
+        juce::String out = juce::String (juce::CharPointer_UTF8 ("Uczeń;Plusy łącznie;Plusy w tej turze;Oceny z tur\n"));
+        for (auto& s : c.students)
+        {
+            juce::StringArray g; for (int x : s.grades) g.add (juce::String (x));
+            out << s.name << ";" << s.total << ";" << s.round << ";" << g.joinIntoString (", ") << "\n";
+        }
+        auto f = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
+                     .getNonexistentChildFile ("Ear Trainer " + c.label().replaceCharacters ("/\\:", "---") + " " + juce::Time::getCurrentTime().formatted ("%d.%m.%Y"), ".csv");
+        f.replaceWithText (out, false, false, "\n");
+        return f;
+    }
+};
+
+// ---------------- Student list (rows: name, round dots, grade, +/−) ----------------
+class StudentList : public juce::Component
+{
+public:
+    TeacherStore* store = nullptr;
+    bool summary = false;   // false: this round, true: whole game
+    std::function<void (int)> onPlus, onMinus, onMenu;
+    static constexpr int rowH = 46;
+
+    int rows() const { auto* c = store ? store->cls() : nullptr; return c ? (int) c->students.size() : 0; }
+    void refresh() { setSize (getWidth(), juce::jmax (rowH, rows() * rowH)); repaint(); }
+
+    juce::Rectangle<float> plusBox (int i) const  { return { getWidth() - 40.0f, i * (float) rowH + 5.0f, 34.0f, rowH - 10.0f }; }
+    juce::Rectangle<float> minusBox (int i) const { return { getWidth() - 76.0f, i * (float) rowH + 9.0f, 28.0f, rowH - 18.0f }; }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto* c = store ? store->cls() : nullptr;
+        if (c == nullptr || c->students.empty())
+        {
+            g.setColour (col::muted);
+            g.setFont (juce::FontOptions (14.0f));
+            g.drawFittedText (c == nullptr ? juce::String (juce::CharPointer_UTF8 ("Dodaj klasę przyciskiem „+ Klasa”."))
+                                           : juce::String (juce::CharPointer_UTF8 ("Dodaj uczniów przyciskiem „+ Uczeń”.")),
+                              getLocalBounds().reduced (6, 4), juce::Justification::topLeft, 3);
+            return;
+        }
+        // ranking order in summary view, list order in round view
+        for (int i = 0; i < (int) c->students.size(); ++i)
+        {
+            auto& s = c->students[(size_t) i];
+            auto r = juce::Rectangle<float> (0, i * (float) rowH, (float) getWidth(), (float) rowH).reduced (0, 2);
+            g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.09f : 0.045f));
+            g.fillRoundedRectangle (r, 9.0f);
+            auto t = r.reduced (10, 0);
+            const int gr = gradeFor (s.round);
+            if (! summary)
+            {
+                t.removeFromRight (80);
+                // grade badge
+                if (gr > 0)
+                {
+                    auto b = t.removeFromRight (34).withSizeKeepingCentre (30, 24);
+                    g.setColour (gr == 6 ? col::good : col::gold);
+                    g.fillRoundedRectangle (b, 12.0f);
+                    g.setColour (col::onAccent);
+                    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+                    g.drawText ("(" + juce::String (gr) + ")", b, juce::Justification::centred);
+                    t.removeFromRight (6);
+                }
+                // name on top, dots toward the next grade under it
+                auto nameR = t.withTrimmedBottom (t.getHeight() * 0.42f);
+                auto dotR = t.withTrimmedTop (t.getHeight() * 0.62f);
+                g.setColour (col::text);
+                g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
+                g.drawFittedText (s.name, nameR.toNearestInt(), juce::Justification::bottomLeft, 1, 0.85f);
+                const int inStep = s.round >= 10 ? 5 : s.round % 5;
+                for (int k = 0; k < 5; ++k)
+                {
+                    auto e = juce::Rectangle<float> (dotR.getX() + k * 10.0f, dotR.getY(), 7.0f, 7.0f);
+                    g.setColour (k < inStep ? (gr == 6 ? col::good : col::gold) : juce::Colours::white.withAlpha (0.14f));
+                    g.fillEllipse (e);
+                }
+                if (s.round > 0)
+                {
+                    g.setColour (col::muted);
+                    g.setFont (juce::FontOptions (11.5f));
+                    g.drawText (juce::String (s.round) + " pkt", dotR.withTrimmedLeft (56).expanded (0, 4), juce::Justification::centredLeft);
+                }
+
+                auto pb = plusBox (i);
+                g.setColour (col::accent);
+                g.fillRoundedRectangle (pb, 8.0f);
+                g.setColour (col::onAccent);
+                g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+                g.drawText ("+1", pb, juce::Justification::centred);
+                auto mb = minusBox (i);
+                g.setColour (juce::Colours::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (mb, 7.0f);
+                g.setColour (col::muted);
+                g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+                g.drawText (juce::String (juce::CharPointer_UTF8 ("−")), mb, juce::Justification::centred);
+            }
+            else
+            {
+                juce::StringArray gs; for (int x : s.grades) gs.add (juce::String (x));
+                if (gr > 0) gs.add ("(" + juce::String (gr) + ")");
+                auto right = t.removeFromRight (t.getWidth() * 0.55f);
+                g.setColour (col::text);
+                g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
+                g.drawFittedText (s.name, t.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+                g.setColour (col::gold);
+                g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+                g.drawText ("+" + juce::String (s.total), right.removeFromLeft (44), juce::Justification::centredLeft);
+                g.setColour (col::muted);
+                g.setFont (juce::FontOptions (13.5f));
+                g.drawFittedText (gs.isEmpty() ? juce::String (juce::CharPointer_UTF8 ("bez ocen")) : juce::String (juce::CharPointer_UTF8 ("oceny: ")) + gs.joinIntoString (", "),
+                                  right.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            }
+        }
+    }
+
+    int rowAt (juce::Point<float> p) const { const int i = (int) (p.y / rowH); return juce::isPositiveAndBelow (i, rows()) ? i : -1; }
+    void mouseMove (const juce::MouseEvent& e) override { const int h = rowAt (e.position); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int i = rowAt (e.position);
+        if (i < 0) return;
+        if (e.mods.isPopupMenu()) { if (onMenu) onMenu (i); return; }
+        if (summary) return;
+        if (minusBox (i).contains (e.position)) { if (onMinus) onMinus (i); }
+        else if (onPlus) onPlus (i);    // click anywhere on the row = +1
+    }
+private:
+    int hover = -1;
+};
+
+// ---------------- Spotify transport (AppleScript via osascript) ----------------
+class SpotifyBar : public juce::Component, private juce::Timer
+{
+public:
+    SpotifyBar()
+    {
+        const char* labels[] = { "\xe2\x88\x92" "10 s", "\xe2\x97\x80\xe2\x97\x80", "\xe2\x96\xb6 \xe2\x9d\x9a\xe2\x9d\x9a", "\xe2\x96\xb6\xe2\x96\xb6", "+10 s" };
+        const char* tips[] = { "Cofnij 10 s", "Poprzedni utwór", "Play / pauza", "Następny utwór", "Do przodu 10 s" };
+        for (int i = 0; i < 5; ++i)
+        {
+            auto* b = btns.add (new juce::TextButton (juce::String (juce::CharPointer_UTF8 (labels[i]))));
+            b->setTooltip (juce::String (juce::CharPointer_UTF8 (tips[i])));
+            b->setWantsKeyboardFocus (false);
+            b->getProperties().set ("fontSize", 13.0f);
+            b->getProperties().set ("radius", 8.0f);
+            b->onClick = [this, i] { command (i); };
+            addAndMakeVisible (b);
+        }
+        track.setColour (juce::Label::textColourId, col::muted);
+        track.setFont (juce::FontOptions (12.5f));
+        track.setJustificationType (juce::Justification::centredLeft);
+        track.setText ("Spotify", juce::dontSendNotification);
+        addAndMakeVisible (track);
+    }
+    ~SpotifyBar() override { stopTimer(); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        auto row = r.removeFromBottom (30);
+        const int w = (row.getWidth() - 4 * 5) / 5;
+        for (int i = 0; i < 5; ++i) { btns[i]->setBounds (row.removeFromLeft (w)); row.removeFromLeft (5); }
+        track.setBounds (r);
+    }
+
+private:
+    juce::OwnedArray<juce::TextButton> btns;
+    juce::Label track;
+    bool polling = false;
+
+    static void run (juce::StringArray script, std::function<void (juce::String)> done = {})
+    {
+        juce::Thread::launch ([script, done]
+        {
+            juce::StringArray args { "/usr/bin/osascript" };
+            for (auto& l : script) { args.add ("-e"); args.add (l); }
+            juce::ChildProcess p;
+            juce::String out;
+            if (p.start (args)) { out = p.readAllProcessOutput().trim(); p.waitForProcessToFinish (3000); }
+            if (done) juce::MessageManager::callAsync ([done, out] { done (out); });
+        });
+    }
+
+    void command (int i)
+    {
+        static const char* cmds[] = { "set player position to (player position - 10)", "previous track", "playpause", "next track", "set player position to (player position + 10)" };
+        run ({ "if application \"Spotify\" is running then", "tell application \"Spotify\" to " + juce::String (cmds[i]), "end if" },
+             [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String) { if (safe) safe->poll(); });
+        if (! polling) { polling = true; startTimer (3000); }
+    }
+
+    void timerCallback() override { poll(); }
+    void poll()
+    {
+        run ({ "if application \"Spotify\" is running then",
+               "tell application \"Spotify\" to return (name of current track) & \"  \" & (artist of current track)",
+               "end if" },
+             [safe = juce::Component::SafePointer<SpotifyBar> (this)] (juce::String s)
+             {
+                 if (safe == nullptr) return;
+                 const auto t = s.isEmpty() ? juce::String ("Spotify") : s;
+                 if (safe->track.getText() != t) safe->track.setText (t, juce::dontSendNotification);
+             });
+    }
+};
+} // namespace sl
