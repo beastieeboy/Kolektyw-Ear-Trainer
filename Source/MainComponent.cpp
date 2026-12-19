@@ -37,10 +37,10 @@ const Zone* zoneFor (float f)
     return f >= 20000 ? &zones().back() : &zones().front();
 }
 
-// Level number n (1..30) -> "C.S": C correction points (3..5), S band set (1..10)
-static constexpr int kLevels = 30;
-static const int kBandSteps[10] = { 4, 5, 6, 7, 8, 10, 12, 15, 20, 31 };
-static int levelCorr (int n)  { return (n - 1) / 10 + 3; }
+// Level number n (1..50) -> "C.S": C correction points (1..5), S band set (1..10)
+static constexpr int kLevels = 50;
+static const int kBandSteps[10] = { 3, 4, 5, 6, 8, 10, 12, 15, 20, 31 };
+static int levelCorr (int n)  { return (n - 1) / 10 + 1; }
 static int levelBands (int n) { return juce::jmax (kBandSteps[(n - 1) % 10], levelCorr (n) + 1); }
 static juce::String levelName (int n) { return juce::String (levelCorr (n)) + "." + juce::String ((n - 1) % 10 + 1); }
 
@@ -468,7 +468,7 @@ static constexpr float kRange = 13.0f;
 
 juce::Rectangle<float> BandBoard::plot() const
 {
-    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (84);
+    return getLocalBounds().toFloat().withTrimmedLeft (52).withTrimmedRight (22).withTrimmedTop (52).withTrimmedBottom (110);
 }
 
 float BandBoard::xFor (double f) const
@@ -642,7 +642,7 @@ void BandBoard::paint (juce::Graphics& g)
 
     // zone strip with Polish descriptions
     {
-        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 34, a.getWidth(), 40);
+        auto zr = juce::Rectangle<float> (a.getX(), a.getBottom() + 64, a.getWidth(), 40);
         int k = 0;
         for (auto& z : zones())
         {
@@ -662,7 +662,11 @@ void BandBoard::paint (juce::Graphics& g)
         }
     }
 
-    // candidate band guides + labels
+    // candidate band guides + labels; labels go into two staggered rows when bands are dense
+    float minGap = 1e9f;
+    for (int i = 1; i < n; ++i) minGap = juce::jmin (minGap, xFor (freqs[(size_t) i]) - xFor (freqs[(size_t) i - 1]));
+    const float fs = n > 12 ? 15.0f : 19.0f;
+    const bool stagger = minGap < 52.0f;
     for (int i = 0; i < n; ++i)
     {
         const float x = xFor (freqs[(size_t) i]);
@@ -672,9 +676,21 @@ void BandBoard::paint (juce::Graphics& g)
         const int tr = truth.empty() ? 0 : truth[(size_t) i];
         const int sv = sel[(size_t) i];
         const bool hit = tr != 0 && sv == tr && selType[(size_t) i] == truthType[(size_t) i];
-        g.setColour (hit ? col::good : tr != 0 ? col::task : sv != 0 ? col::answer : hov ? col::text : col::muted);
-        g.setFont (juce::FontOptions (n > 20 ? 11.0f : 13.5f, sv != 0 || tr != 0 ? juce::Font::bold : juce::Font::plain));
-        g.drawText (freqName (freqs[(size_t) i]), (int) x - 24, (int) a.getBottom() + 10, 48, 18, juce::Justification::centred);
+        // big, clearly readable frequency labels
+        const juce::Colour lc = hit ? col::good : tr != 0 ? col::task : sv != 0 ? col::answer : juce::Colours::white;
+        const juce::String lt = freqName (freqs[(size_t) i]);
+        const float lw = juce::GlyphArrangement::getStringWidth (juce::Font (juce::FontOptions (fs, juce::Font::bold)), lt) + 12.0f;
+        auto pill = juce::Rectangle<float> (lw, fs + 9.0f).withCentre ({ x, a.getBottom() + 20.0f + (stagger && (i % 2) ? 26.0f : 0.0f) });
+        if (stagger && (i % 2))
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.15f));
+            g.drawVerticalLine ((int) x, a.getBottom() + 2.0f, pill.getY());
+        }
+        g.setColour (hov || sv != 0 || tr != 0 ? lc.withAlpha (0.18f) : juce::Colours::white.withAlpha (0.07f));
+        g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+        g.setColour (lc);
+        g.setFont (juce::FontOptions (fs, juce::Font::bold));
+        g.drawText (lt, pill, juce::Justification::centred);
     }
 
     auto curve = [&] (const std::vector<EqMove>& mv, juce::Colour c, float core, float strength)
@@ -1092,11 +1108,11 @@ MainComponent::MainComponent (bool openAudio)
     mk (bandsLbl, "Pasma do wyboru (tercje)"); mk (corrLbl, "Punkty korekcji"); mk (typeLbl, "Filtry");
     mk (gainLbl, "Wielkość zmiany"); mk (dirLbl, "Kierunek"); mk (qLbl, "Szerokość (Q)");
     std::vector<ChoiceGrid::Opt> bo;
-    for (int n = 4; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
+    for (int n = 3; n <= 20; ++n) bo.push_back ({ juce::String (n), n });
     bo.push_back ({ T ("31"), 31 });
-    bandsGrid.setOptions (bo, 6);
+    bandsGrid.setOptions (bo, 7);
     std::vector<ChoiceGrid::Opt> co;
-    for (int n = 3; n <= 5; ++n) co.push_back ({ juce::String (n), n });
+    for (int n = 1; n <= 5; ++n) co.push_back ({ juce::String (n), n });
     corrGrid.setOptions (co);
     typeGrid.setOptions ({ { "Bell", 1 }, { T ("Półki low i high"), 2 }, { T ("Bell + półki"), 3 } });
     gainGrid.setOptions ({ { "3 dB", 3 }, { "6 dB", 6 }, { "9 dB", 9 } });
@@ -1206,7 +1222,7 @@ MainComponent::MainComponent (bool openAudio)
         engine.prepare (48000.0);
     }
 
-    setLevel (props->getIntValue ("level5", 1));
+    setLevel (props->getIntValue ("level6", 1));
     setSize (1300, 840);
     showPage (PageTraining);
     startTimerHz (30);
@@ -1322,7 +1338,7 @@ void MainComponent::saveSettings()
     props->setValue ("vibrancy", glassBtn.getToggleState());
     props->setValue ("outGain", outGain.getValue());
     props->setValue ("outDev", outChoice);
-    props->setValue ("level5", level);
+    props->setValue ("level6", level);
     props->saveIfNeeded();
 }
 
@@ -1362,7 +1378,7 @@ void MainComponent::timerCallback()
     }
 }
 
-int MainComponent::corrCount() const { return juce::jlimit (3, 5, corrGrid.getSelected()); }
+int MainComponent::corrCount() const { return juce::jlimit (1, 5, corrGrid.getSelected()); }
 int MainComponent::bandCount() const { return juce::jmax (corrCount() + 1, bandsGrid.getSelected()); }
 float MainComponent::currentGain() const { return (float) juce::jmax (3, gainGrid.getSelected()); }
 float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected()) / 10.0f; }
@@ -1392,7 +1408,7 @@ void MainComponent::rebuildBands()
     for (int n = 1; n <= kLevels && ! isLevel; ++n)
         if (levelBands (n) == b && levelCorr (n) == c) { level = n; isLevel = true; }
     levelVal.setText (isLevel ? levelName (level) : T ("–"), juce::dontSendNotification);
-    const juce::String pk = c < 5 ? T (" punkty korekcji") : T (" punktów korekcji");
+    const juce::String pk = c == 1 ? T (" punkt korekcji") : c < 5 ? T (" punkty korekcji") : T (" punktów korekcji");
     levelInfo.setText ((b == 1 ? T ("1 pasmo") : juce::String (b) + (b < 5 ? T (" pasma") : T (" pasm"))) + "\n" + juce::String (c) + pk + (isLevel ? juce::String() : T (", własne")), juce::dontSendNotification);
     info.exercise = isLevel ? T ("Poziom ") + levelName (level) : T ("Własne");
     const int tm = typeMode();
