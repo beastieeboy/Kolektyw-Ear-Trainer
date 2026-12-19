@@ -313,6 +313,10 @@ private:
     void addStudentDialog (int renameIdx = -1);
     void studentMenu (int i);
     void award (int i, int delta);
+public:
+    void teacherAward (int i, int delta) { award (i, delta); }   // offline test
+    int getLevel() const { return level; }
+private:
     void endRound();
     void layoutTeacher (juce::Rectangle<int>);
 public:

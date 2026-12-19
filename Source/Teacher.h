@@ -28,6 +28,11 @@ struct SchoolClass
 
 // 5 points in a round = grade 5, 10 points = grade 6.
 inline int gradeFor (int roundPts) { return roundPts >= 10 ? 6 : roundPts >= 5 ? 5 : 0; }
+// a round ends when the first student reaches this many points
+constexpr int kRoundTarget = 5;
+// grade for winning a round: (5), or (6) once the student already holds a 5 or 6
+inline int nextGrade (const Student& s) { for (int g : s.grades) if (g >= 5) return 6; return 5; }
+inline int lastGrade (const Student& s) { return s.grades.isEmpty() ? 0 : s.grades.getLast(); }
 
 class TeacherStore
 {
@@ -184,7 +189,7 @@ public:
             g.setColour (juce::Colours::white.withAlpha (hover == i ? 0.09f : 0.045f));
             g.fillRoundedRectangle (r, 9.0f);
             auto t = r.reduced (10, 0);
-            const int gr = gradeFor (s.round);
+            const int gr = lastGrade (s);
             if (! summary)
             {
                 t.removeFromRight (80);
@@ -205,7 +210,7 @@ public:
                 g.setColour (col::text);
                 g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
                 g.drawFittedText (s.name, nameR.toNearestInt(), juce::Justification::bottomLeft, 1, 0.85f);
-                const int inStep = s.round >= 10 ? 5 : s.round % 5;
+                const int inStep = juce::jmin (s.round, kRoundTarget);
                 for (int k = 0; k < 5; ++k)
                 {
                     auto e = juce::Rectangle<float> (dotR.getX() + k * 10.0f, dotR.getY(), 7.0f, 7.0f);
@@ -235,7 +240,6 @@ public:
             else
             {
                 juce::StringArray gs; for (int x : s.grades) gs.add (juce::String (x));
-                if (gr > 0) gs.add ("(" + juce::String (gr) + ")");
                 auto right = t.removeFromRight (t.getWidth() * 0.55f);
                 g.setColour (col::text);
                 g.setFont (juce::FontOptions (15.5f, juce::Font::bold));

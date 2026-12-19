@@ -163,6 +163,22 @@ int main (int argc, char** argv)
             int pts[] = { 6, 2, 11, 0, 4, 5 };
             for (int i = 0; i < 6; ++i) { Student st; st.name = juce::String (juce::CharPointer_UTF8 (names[i])); st.round = pts[i]; st.total = pts[i] + 3; if (i % 2 == 0) st.grades.add (5); c.students.push_back (st); }
             ts.classes.push_back (c); ts.current = 0;
+            {
+                MainComponent mt (false);
+                auto& t2 = mt.teacherStore(); t2.classes.clear();
+                SchoolClass k; k.year = "2026/2027"; k.name = "T"; Student a; a.name = "A"; Student b; b.name = "B"; k.students = { a, b };
+                t2.classes.push_back (k); t2.current = 0;
+                mt.setTeacherMode (true); mt.setLevel (3);
+                mt.teacherAward (1, 1); mt.teacherAward (1, 1);
+                for (int i = 0; i < 5; ++i) mt.teacherAward (0, 1);
+                auto* cc = t2.cls();
+                CHECK (cc->students[0].grades.size() == 1 && cc->students[0].grades[0] == 5, "first win = (5), grades %d", cc->students[0].grades.size());
+                CHECK (cc->rounds == 2 && cc->students[1].round == 0, "round ended for all: rounds %d, B round %d", cc->rounds, cc->students[1].round);
+                CHECK (mt.getLevel() == 4, "level up after round: %d (4)", mt.getLevel());
+                for (int i = 0; i < 5; ++i) mt.teacherAward (0, 1);
+                CHECK (cc->students[0].grades.getLast() == 6, "second win = (6): %d", cc->students[0].grades.getLast());
+                CHECK (cc->students[0].total == 10 && cc->students[1].total == 2, "totals kept: %d, %d", cc->students[0].total, cc->students[1].total);
+            }
             m4.setSize (1620, 860);
             m4.setTeacherMode (true);
             m4.setLevel (12);

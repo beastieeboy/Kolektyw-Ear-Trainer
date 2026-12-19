@@ -1294,7 +1294,7 @@ MainComponent::MainComponent (bool openAudio)
     stepLbl.setText (T ("Poziom w górę co"), juce::dontSendNotification);
     styleLabel (teacherNote, 13.0f, col::muted);
     teacherNote.setJustificationType (juce::Justification::topLeft);
-    teacherNote.setText (T ("Klik na uczniu = +1 za dobrą odpowiedź. 5 pkt w turze = (5), 10 pkt = (6). Prawy klik: zmień imię, usuń."), juce::dontSendNotification);
+    teacherNote.setText (T ("Klik na uczniu = +1. Kto pierwszy zbierze 5, dostaje (5), a jak ma już piątkę, to (6). Wtedy nowa tura i poziom w górę. Prawy klik: zmień imię, usuń."), juce::dontSendNotification);
     classBox.setWantsKeyboardFocus (false);
     classBox.onChange = [this]
     {
@@ -1646,25 +1646,28 @@ void MainComponent::award (int i, int delta)
     if (c == nullptr || ! juce::isPositiveAndBelow (i, (int) c->students.size())) return;
     auto& s = c->students[(size_t) i];
     if (delta < 0 && s.round <= 0) return;
-    const int before = gradeFor (s.round);
     s.round += delta;
     s.total = juce::jmax (0, s.total + delta);
+    if (delta > 0 && s.round >= kRoundTarget)
+    {
+        // first student to 5 points wins the round: grade (5), or (6) when they already have a 5;
+        // everybody starts the next round from zero and the exercise goes one level up
+        const int grade = nextGrade (s);
+        s.grades.add (grade);
+        const auto who = s.name;
+        for (auto& x : c->students) x.round = 0;
+        c->rounds++;
+        tstore.save();
+        if (level < kLevels) setLevel (level + 1);
+        refreshTeacher();
+        teacherNote.setText (who + T (" dostaje (") + juce::String (grade) + T (")! Tura ") + juce::String (c->rounds) + T (", poziom ") + levelName (level) + ".",
+                             juce::dontSendNotification);
+        return;
+    }
     tstore.save();
     refreshTeacher();
-    const int after = gradeFor (s.round);
-    if (delta > 0)
-    {
-        teacherNote.setText (after > before ? s.name + T (" dostaje ocenę ") + juce::String (after) + "!" : s.name + T (": +1, w tej turze ") + juce::String (s.round),
-                             juce::dontSendNotification);
-        ++awardCount;
-        const int step = stepGrid.getSelected();
-        if (step > 0 && awardCount % step == 0 && level < kLevels) setLevel (level + 1);
-    }
-    else
-    {
-        teacherNote.setText (s.name + T (": cofnięty punkt"), juce::dontSendNotification);
-        awardCount = juce::jmax (0, awardCount - 1);
-    }
+    teacherNote.setText (delta > 0 ? s.name + T (": +1, w tej turze ") + juce::String (s.round) + "/" + juce::String (kRoundTarget)
+                                   : s.name + T (": cofnięty punkt"), juce::dontSendNotification);
 }
 
 void MainComponent::endRound()
@@ -2299,12 +2302,9 @@ void MainComponent::layoutTeacher (juce::Rectangle<int> tp)
     auto sp = r.removeFromBottom (70);
     spotify.setBounds (sp);
     r.removeFromBottom (10);
-    teacherNote.setBounds (r.removeFromBottom (36));
+    teacherNote.setBounds (r.removeFromBottom (54));
     r.removeFromBottom (4);
-    auto st = r.removeFromBottom (28);
-    stepLbl.setBounds (st.removeFromLeft (118));
-    stepGrid.setBounds (st);
-    r.removeFromBottom (8);
+    stepLbl.setBounds ({}); stepGrid.setBounds ({});
     auto bb = r.removeFromBottom (30);
     const int w3 = (bb.getWidth() - 12) / 3;
     addStudentBtn.setBounds (bb.removeFromLeft (w3)); bb.removeFromLeft (6);
