@@ -27,32 +27,32 @@ const std::vector<Zone>& zones()
           T ("Stopa EDM, organy, syntezatory basowe, drgania sceny.") },
         { 60, 120, T ("Bas, uderzenie"),
           T ("Fundament stopy i basu, punch w klatce."),
-          T ("Za dużo: dudni (boomy), rozmywa rytm.  Za mało: chudo, stopa bez uderzenia."),
+          T ("Za dużo: dudni, rozmywa rytm.  Za mało: chudo, stopa bez uderzenia."),
           "Bass / Thump / Punch", "Too much: boomy.  Too little: thin, no punch.",
           T ("Stopa 60–80 Hz, bas, kotły, floor tom.") },
         { 120, 250, T ("Ciało, pełnia"),
           T ("Ciało werbla, gitar i męskiego wokalu."),
-          T ("Za dużo: bumiasto (woofy), grubo, tłusto.  Za mało: cienko, bez ciała."),
+          T ("Za dużo: bumiasto, grubo, tłusto.  Za mało: cienko, bez ciała."),
           "Body / Fullness", "Too much: woofy, fat.  Too little: thin.",
           T ("Werbel 150–250 Hz, gitary, wokal męski, fortepian.") },
         { 250, 500, T ("Zamulenie, ciepło"),
           T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),
-          T ("Za dużo: mętnie, jak przez koc (muddy).  Za mało: zimno, pusto, bez ciepła."),
+          T ("Za dużo: mętnie, jak przez koc.  Za mało: zimno, pusto, bez ciepła."),
           "Mud / Warmth", "Too much: muddy, cloudy.  Too little: cold, hollow.",
           T ("Stopa i tomy 300–500 Hz, gitara akustyczna, sala.") },
         { 500, 1000, T ("Pudło, nosowość"),
           T ("Pudełkowy, nosowy, trąbkowy charakter środka."),
-          T ("Za dużo: jak z kartonu, przez nos, trąbi (honky).  Za mało: wydrążony środek (scooped)."),
+          T ("Za dużo: jak z kartonu, przez nos, trąbi.  Za mało: wydrążony środek."),
           "Boxy / Honky / Nasal", "Too much: boxy, honky, nasal.  Too little: scooped.",
           T ("Wokal 500 Hz–1,2 kHz, blachy dęte, werbel (ring), tomy.") },
         { 1000, 2000, T ("Blacha, telefon"),
           T ("Twardy środek: megafon, telefon, czytelność."),
-          T ("Za dużo: blaszanie, tanio, jak z telefonu (tinny).  Za mało: instrument chowa się w miksie."),
+          T ("Za dużo: blaszanie, tanio, jak z telefonu.  Za mało: instrument chowa się w miksie."),
           "Tinny / Telephone", "Too much: tinny, cheap, telephone.  Too little: lost in the mix.",
           T ("Werbel papierowy 1 kHz, atak tomów, bas (warkot strun), gitary.") },
         { 2000, 4000, T ("Atak, zrozumiałość"),
           T ("Atak i zrozumiałość słów; ucho jest tu najczulsze."),
-          T ("Za dużo: twardo, kłuje, męczy ucho (harsh), seplenienie.  Za mało: brak ataku, słowa nieczytelne."),
+          T ("Za dużo: twardo, kłuje, męczy ucho, seplenienie.  Za mało: brak ataku, słowa nieczytelne."),
           "Attack / Bite / Harshness", "Too much: harsh, fatiguing.  Too little: no attack, unclear words.",
           T ("Werbel 2–3,5 kHz, kostka na strunach, stopa (klik), wokal.") },
         { 4000, 6500, T ("Obecność"),
@@ -62,7 +62,7 @@ const std::vector<Zone>& zones()
           T ("Wokal, gitary przesterowane, overheady, hi-hat.") },
         { 6500, 10000, T ("Sybilanty, blask"),
           T ("Syczące s, sz, cz, blask talerzy."),
-          T ("Za dużo: syczy, przeszywa (piercing, sibilant).  Za mało: głucho, bez blasku."),
+          T ("Za dużo: syczy, przeszywa.  Za mało: głucho, bez blasku."),
           "Sibilance / Brilliance", "Too much: sibilant, piercing.  Too little: dull.",
           T ("Wokal 5–8 kHz (s), hi-hat, talerze, smyczki.") },
         { 10000, 20000, T ("Powietrze"),
@@ -1135,22 +1135,31 @@ void HintView::paintBig (juce::Graphics& g)
     // too much / too little, the part that matters while listening
     const int cut = z->tip.indexOf (T ("Za mało:"));
     const auto more = (cut > 0 ? z->tip.substring (0, cut) : z->tip).trim(), less = cut > 0 ? z->tip.substring (cut).trim() : juce::String();
-    auto line = [&] (const juce::String& txt, juce::Colour c)
+    // English studio words right next to the Polish ones ("Too much: muddy, cloudy.  Too little: cold, hollow.")
+    const int ecut = z->enWhat.indexOf ("Too little:");
+    auto enPart = [] (juce::String t) { t = t.fromFirstOccurrenceOf (":", false, false).trim(); return t.trimCharactersAtEnd ("."); };
+    const auto enMore = enPart (ecut > 0 ? z->enWhat.substring (0, ecut) : z->enWhat), enLess = ecut > 0 ? enPart (z->enWhat.substring (ecut)) : juce::String();
+    auto line = [&] (const juce::String& txt, const juce::String& en, juce::Colour c)
     {
         auto lr = r.removeFromTop (20);
         const int colon = txt.indexOfChar (':');
-        const auto head = txt.substring (0, colon + 1), body = txt.substring (colon + 1);
-        const juce::Font hb (juce::FontOptions (15.0f, juce::Font::bold));
+        const auto head = txt.substring (0, colon + 1);
+        const auto body = txt.substring (colon + 1).trim().trimCharactersAtEnd (".");
+        const juce::Font hb (juce::FontOptions (15.0f, juce::Font::bold)), fb (juce::FontOptions (15.0f)), fe (juce::FontOptions (14.0f, juce::Font::bold));
         const float hw = juce::GlyphArrangement::getStringWidth (hb, head) + 8.0f;
         g.setColour (c); g.setFont (hb); g.drawText (head, lr.removeFromLeft (hw), juce::Justification::centredLeft, false);
-        g.setColour (col::text); g.setFont (juce::FontOptions (15.0f)); g.drawFittedText (body.trim(), lr.toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+        const float ew = en.isEmpty() ? 0.0f : juce::GlyphArrangement::getStringWidth (fe, en) + 4.0f;
+        const float bw = juce::jmin (juce::GlyphArrangement::getStringWidth (fb, body) + 16.0f, juce::jmax (60.0f, lr.getWidth() - ew - 10.0f));
+        g.setColour (col::text); g.setFont (fb); g.drawFittedText (body, lr.removeFromLeft (bw).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+        lr.removeFromLeft (10);
+        g.setColour (col::gold); g.setFont (fe); g.drawFittedText (en, lr.toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
     };
-    line (more, col::task);
-    if (less.isNotEmpty()) line (less, col::clean);
+    line (more, enMore, col::task);
+    if (less.isNotEmpty()) line (less, enLess, col::clean);
     r.removeFromTop (2);
     g.setColour (col::muted);
     g.setFont (juce::FontOptions (12.5f, juce::Font::italic));
-    g.drawFittedText (z->ex + (wide ? "   " + z->enWhat : juce::String()), r.removeFromTop (17).toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+    g.drawFittedText (z->ex, r.removeFromTop (17).toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
 }
 
 void HintView::paint (juce::Graphics& g)
