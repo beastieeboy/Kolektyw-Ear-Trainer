@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(KolektywEarTrainer VERSION 0.9.5)
+project(KolektywEarTrainer VERSION 0.9.6)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(APPLE)
@@ -24,7 +24,7 @@ juce_add_gui_app(EarTrainer
   ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon.png"
   COMPANY_NAME "K&G Grzegorz Stec"
   BUNDLE_ID "pl.kg.kolektyw-ear-trainer"
-  VERSION 0.9.5
+  VERSION 0.9.6
   MICROPHONE_PERMISSION_ENABLED TRUE
   MICROPHONE_PERMISSION_TEXT "Kolektyw Ear Trainer potrzebuje wejscia audio, zeby odbierac muzyke (np. ze Spotify przez BlackHole)."
   PLIST_TO_MERGE "<plist><dict><key>NSAppleEventsUsageDescription</key><string>Kolektyw Ear Trainer steruje Spotify: przewijanie, poprzedni i nastepny utwor, play/pauza.</string></dict></plist>")

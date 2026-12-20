@@ -15,19 +15,61 @@ juce::String freqName (float f)
     return juce::String ((int) f);
 }
 
+// Zone names and descriptions follow the usual studio vocabulary: Owsinski (The Mixing Engineer's Handbook),
+// FabFilter "Frequency range characteristics", iZotope "EQ cheat sheet", Mike Senior (Mixing Secrets).
 const std::vector<Zone>& zones()
 {
     static const std::vector<Zone> z = {
-        { 20,    60,    T ("Dudnienie"),         T ("Czujesz bardziej niż słyszysz: drżenie, wiatr, kroki po scenie."),          T ("Za dużo: buczy i zjada zapas mocy. Za mało: brak fundamentu.") , "Rumble", "Felt more than heard: stage rumble, wind, footsteps." },
-        { 60,    120,   T ("Uderzenie"),         T ("Klatka piersiowa stopy i basu, punch."),                                   T ("Za dużo: dudni i rozmywa. Za mało: stopa bez uderzenia.") , "Thump / Punch", "Chest of the kick and bass, the punch." },
-        { 120,   250,   T ("Dół i pełnia"),      T ("Ciało gitar, werbla i męskiego wokalu."),                                   T ("Za dużo: bumiaste, ciężkie. Za mało: cienko.") , "Bottom / Fullness", "Body of guitars, snare and male vocals." },
-        { 250,   500,   T ("Ciepło i muł"),      T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),                    T ("Za dużo: zamulone, mętne. Za mało: zimno, pusto.") , "Warmth / Mud", "Warmth of instruments, but also the usual mud in a mix." },
-        { 500,   1000,  T ("Nosowość, pudło"),   T ("Pudełkowy, nosowy charakter, środek wokalu."),                             T ("Za dużo: jak z kartonu. Za mało: wydrążone środki.") , "Honk / Boxy", "Boxy, nasal character, the middle of the vocal." },
-        { 1000,  2000,  T ("Twarde środki"),     T ("Klakson, telefon, czytelność gitar i wokalu."),                            T ("Za dużo: tanio, blaszanie. Za mało: wokal chowa się w miksie.") , "Whack / Tinny", "Horn, telephone, clarity of guitars and vocals." },
-        { 2000,  4000,  T ("Atak i chrupkość"),  T ("Atak werbla, kostka na strunach, zrozumiałość mowy."),                      T ("Za dużo: twardo, męczy ucho. Za mało: brak ataku.") , "Crunch / Attack", "Snare crack, pick on strings, speech intelligibility." },
-        { 4000,  6500,  T ("Obecność, kontur"),  T ("Wokal blisko słuchacza, definicja instrumentów."),                          T ("Za dużo: kłuje, agresywnie. Za mało: daleko, matowo.") , "Presence / Definition", "Vocal close to the listener, instrument definition." },
-        { 6500,  10000, T ("Sybilanty, ostrość"),T ("Syczące s i sz, talerze, blask."),                                         T ("Za dużo: syczy i tnie. Za mało: głucho.") , "Sibilance / Edge", "Hissing s and sh, cymbals, sparkle." },
-        { 10000, 20000, T ("Powietrze"),         T ("Przestrzeń, oddech, połysk na górze."),                                    T ("Za dużo: szkliście, szum. Za mało: brak powietrza.") , "Air", "Space, breath, top-end sheen." } };
+        { 20, 60, T ("Sub-bas"),
+          T ("Czujesz to bardziej, niż słyszysz: ciśnienie i potęga."),
+          T ("Za dużo: buczy, zjada zapas mocy i zamula miks.  Za mało: brak potęgi, mały dół."),
+          "Sub-bass / Rumble", "Too much: rumble, eats headroom.  Too little: no power.",
+          T ("Stopa EDM, organy, syntezatory basowe, drgania sceny.") },
+        { 60, 120, T ("Bas, uderzenie"),
+          T ("Fundament stopy i basu, punch w klatce."),
+          T ("Za dużo: dudni (boomy), rozmywa rytm.  Za mało: chudo, stopa bez uderzenia."),
+          "Bass / Thump / Punch", "Too much: boomy.  Too little: thin, no punch.",
+          T ("Stopa 60–80 Hz, bas, kotły, floor tom.") },
+        { 120, 250, T ("Ciało, pełnia"),
+          T ("Ciało werbla, gitar i męskiego wokalu."),
+          T ("Za dużo: bumiasto (woofy), grubo, tłusto.  Za mało: cienko, bez ciała."),
+          "Body / Fullness", "Too much: woofy, fat.  Too little: thin.",
+          T ("Werbel 150–250 Hz, gitary, wokal męski, fortepian.") },
+        { 250, 500, T ("Zamulenie, ciepło"),
+          T ("Ciepło instrumentów, ale też najczęstszy muł w miksie."),
+          T ("Za dużo: mętnie, jak przez koc (muddy).  Za mało: zimno, pusto, bez ciepła."),
+          "Mud / Warmth", "Too much: muddy, cloudy.  Too little: cold, hollow.",
+          T ("Stopa i tomy 300–500 Hz, gitara akustyczna, sala.") },
+        { 500, 1000, T ("Pudło, nosowość"),
+          T ("Pudełkowy, nosowy, trąbkowy charakter środka."),
+          T ("Za dużo: jak z kartonu, przez nos, trąbi (honky).  Za mało: wydrążony środek (scooped)."),
+          "Boxy / Honky / Nasal", "Too much: boxy, honky, nasal.  Too little: scooped.",
+          T ("Wokal 500 Hz–1,2 kHz, blachy dęte, werbel (ring), tomy.") },
+        { 1000, 2000, T ("Blacha, telefon"),
+          T ("Twardy środek: megafon, telefon, czytelność."),
+          T ("Za dużo: blaszanie, tanio, jak z telefonu (tinny).  Za mało: instrument chowa się w miksie."),
+          "Tinny / Telephone", "Too much: tinny, cheap, telephone.  Too little: lost in the mix.",
+          T ("Werbel papierowy 1 kHz, atak tomów, bas (warkot strun), gitary.") },
+        { 2000, 4000, T ("Atak, zrozumiałość"),
+          T ("Atak i zrozumiałość słów; ucho jest tu najczulsze."),
+          T ("Za dużo: twardo, kłuje, męczy ucho (harsh), seplenienie.  Za mało: brak ataku, słowa nieczytelne."),
+          "Attack / Bite / Harshness", "Too much: harsh, fatiguing.  Too little: no attack, unclear words.",
+          T ("Werbel 2–3,5 kHz, kostka na strunach, stopa (klik), wokal.") },
+        { 4000, 6500, T ("Obecność"),
+          T ("Definicja: podbijasz i źródło jest bliżej, tniesz i się oddala."),
+          T ("Za dużo: agresywnie, w twarz.  Za mało: daleko, matowo, za szybą."),
+          "Presence / Definition", "Too much: in your face.  Too little: distant, dull.",
+          T ("Wokal, gitary przesterowane, overheady, hi-hat.") },
+        { 6500, 10000, T ("Sybilanty, blask"),
+          T ("Syczące s, sz, cz, blask talerzy."),
+          T ("Za dużo: syczy, przeszywa (piercing, sibilant).  Za mało: głucho, bez blasku."),
+          "Sibilance / Brilliance", "Too much: sibilant, piercing.  Too little: dull.",
+          T ("Wokal 5–8 kHz (s), hi-hat, talerze, smyczki.") },
+        { 10000, 20000, T ("Powietrze"),
+          T ("Przestrzeń, oddech i połysk ponad wszystkim."),
+          T ("Za dużo: szkliście, szumi, męczy.  Za mało: zamknięte, bez powietrza."),
+          "Air / Sparkle", "Too much: glassy, fatiguing.  Too little: closed, no air.",
+          T ("Wokal 10 kHz+, overheady, gitara akustyczna, pogłosy.") } };
     return z;
 }
 
@@ -1057,8 +1099,63 @@ void BandBoard::paintTip (juce::Graphics& g, int focus)
 }
 
 // ---------------- HintView ----------------
+void HintView::paintBig (juce::Graphics& g)
+{
+    auto all = getLocalBounds().toFloat();
+    glass (g, all, 18.0f, 1.0f, false);
+    auto r = all.reduced (20, 14);
+    const Zone* z = freq > 0 ? zoneFor (freq) : nullptr;
+    if (z == nullptr)
+    {
+        g.setColour (col::text);
+        g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
+        g.drawText (T ("Co robi pasmo?"), r.removeFromTop (28), juce::Justification::centredLeft);
+        g.setColour (col::muted);
+        g.setFont (juce::FontOptions (14.5f));
+        g.drawFittedText (T ("Najedź myszką na kropkę albo pastylkę strefy: zobaczysz, jak to pasmo opisują realizatorzy, co słychać, gdy jest go za dużo i za mało, i gdzie siedzą instrumenty."),
+                          r.toNearestInt(), juce::Justification::topLeft, 4, 1.0f);
+        return;
+    }
+    // title row: frequency and Polish name; the studio terms in English, range and note under it
+    const bool wide = r.getWidth() > 520;
+    auto t = r.removeFromTop (wide ? 30 : 26);
+    const juce::Font f1 (juce::FontOptions (wide ? 24.0f : 21.0f, juce::Font::bold)), f2 (juce::FontOptions (wide ? 21.0f : 18.0f, juce::Font::bold)), f3 (juce::FontOptions (15.0f, juce::Font::bold));
+    const auto hz = hzName (freq);
+    const float w1 = juce::GlyphArrangement::getStringWidth (f1, hz) + 12.0f, w2 = juce::GlyphArrangement::getStringWidth (f2, z->name) + 14.0f;
+    g.setColour (col::answer); g.setFont (f1); g.drawText (hz, t.removeFromLeft (w1), juce::Justification::centredLeft, false);
+    g.setColour (col::text);   g.setFont (f2); g.drawFittedText (z->name, t.removeFromLeft (juce::jmin (w2, t.getWidth())).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    auto sub = wide ? t : r.removeFromTop (18);
+    const float we = juce::GlyphArrangement::getStringWidth (f3, z->en) + 14.0f;
+    g.setColour (col::gold); g.setFont (f3); g.drawText (z->en, sub.removeFromLeft (we), juce::Justification::centredLeft, false);
+    g.setColour (col::muted); g.setFont (juce::FontOptions (13.0f));
+    g.drawFittedText (hzName (z->lo) + T (" – ") + hzName (z->hi) + T (",  nuta ") + noteName (freq), sub.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    g.setColour (col::text.withAlpha (0.8f)); g.setFont (juce::FontOptions (13.5f));
+    g.drawFittedText (z->what, r.removeFromTop (18).toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+    r.removeFromTop (3);
+    // too much / too little, the part that matters while listening
+    const int cut = z->tip.indexOf (T ("Za mało:"));
+    const auto more = (cut > 0 ? z->tip.substring (0, cut) : z->tip).trim(), less = cut > 0 ? z->tip.substring (cut).trim() : juce::String();
+    auto line = [&] (const juce::String& txt, juce::Colour c)
+    {
+        auto lr = r.removeFromTop (20);
+        const int colon = txt.indexOfChar (':');
+        const auto head = txt.substring (0, colon + 1), body = txt.substring (colon + 1);
+        const juce::Font hb (juce::FontOptions (15.0f, juce::Font::bold));
+        const float hw = juce::GlyphArrangement::getStringWidth (hb, head) + 8.0f;
+        g.setColour (c); g.setFont (hb); g.drawText (head, lr.removeFromLeft (hw), juce::Justification::centredLeft, false);
+        g.setColour (col::text); g.setFont (juce::FontOptions (15.0f)); g.drawFittedText (body.trim(), lr.toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+    };
+    line (more, col::task);
+    if (less.isNotEmpty()) line (less, col::clean);
+    r.removeFromTop (2);
+    g.setColour (col::muted);
+    g.setFont (juce::FontOptions (12.5f, juce::Font::italic));
+    g.drawFittedText (z->ex + (wide ? "   " + z->enWhat : juce::String()), r.removeFromTop (17).toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+}
+
 void HintView::paint (juce::Graphics& g)
 {
+    if (big) { paintBig (g); return; }
     auto r = getLocalBounds().toFloat().reduced (14, 12);
     g.setColour (col::muted);
     g.setFont (juce::FontOptions (13.5f));
@@ -1462,19 +1559,22 @@ MainComponent::MainComponent (bool openAudio)
         if (f > 0)
         {
             hintView.freq = f; hintView.repaint();
-            const Zone* z = zoneFor (f);
-            hint.setText (hzName (f) + T (", ") + z->name + T (":  ") + z->what + "  " + z->tip + "\n" + z->en + ":  " + z->enWhat, juce::dontSendNotification);
-            hint.setColour (juce::Label::textColourId, col::text);
+            zoneCard.freq = f; zoneCard.repaint();
+            hint.setText (keys, juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, col::muted);
         }
         else { hint.setText (keys, juce::dontSendNotification); hint.setColour (juce::Label::textColourId, col::muted); }
     };
     addAndMakeVisible (hintView);
+    zoneCard.big = true;
+    addAndMakeVisible (zoneCard);
+    resultView.setVisible (false);
     board.onTooMany = [this]
     {
-        resultView.note = T ("Masz już ") + juce::String (corrCount()) + T (" zaznaczone. Odznacz któreś, żeby wybrać inne.");
-        resultView.repaint();
+        hint.setText (T ("Masz już ") + juce::String (corrCount()) + T (" zaznaczone. Odznacz któreś, żeby wybrać inne.\nYou already have ") + juce::String (corrCount()) + T (" selected. Clear one to pick another."), juce::dontSendNotification);
+        hint.setColour (juce::Label::textColourId, col::task);
     };
-    pages[PageTraining] = { &actionBtn, &skipBtn, &listenBox, &view, &resultView, &toolGrid, &toolLbl, &hint, &board };
+    pages[PageTraining] = { &actionBtn, &skipBtn, &listenBox, &view, &zoneCard, &toolGrid, &toolLbl, &hint, &board };
 
     // ---- page 4: stats
     statCard.title = T ("Wyniki sesji");
@@ -2244,7 +2344,7 @@ void MainComponent::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (0.07f));
         g.drawRoundedRectangle (gr.reduced (0.5f), 14.0f, 1.0f);
     }
-    for (juce::Component* c : { (juce::Component*) &listenBox, (juce::Component*) &view, (juce::Component*) &resultView, (juce::Component*) &board })
+    for (juce::Component* c : { (juce::Component*) &listenBox, (juce::Component*) &view, (juce::Component*) &board })
         shadow (c->getBounds().toFloat(), 18.0f);
     if (! teacherPanel.isEmpty()) { shadow (teacherPanel, 22.0f); glass (g, teacherPanel, 22.0f, 1.0f, false); }
     shadow (ioPill, ioPill.getHeight() * 0.5f);
@@ -2458,7 +2558,8 @@ void MainComponent::layoutTraining (juce::Rectangle<int> m)
     row1.removeFromLeft (14);
     listenBox.setBounds (row1.removeFromLeft (300));
     row1.removeFromLeft (14);
-    resultView.setBounds (row1);
+    resultView.setBounds ({});
+    zoneCard.setBounds (row1);
 
     m.removeFromTop (14);
     auto bottom = m.removeFromBottom (teacherOn() ? 70 : 92);

@@ -16,7 +16,7 @@ juce::String hzName (float f);
 // piano note nearest to f, Polish naming with sharps (H = B natural), e.g. "A4", "C#6"
 juce::String noteName (float f);
 int noteMidi (float f);
-struct Zone { float lo, hi; juce::String name, what, tip, en, enWhat; };
+struct Zone { float lo, hi; juce::String name, what, tip, en, enWhat, ex; };
 const std::vector<Zone>& zones();
 const Zone* zoneFor (float f);
 
@@ -170,7 +170,9 @@ class HintView : public juce::Component
 {
 public:
     float freq = -1.0f;
+    bool big = false;   // the large card in the top row of the training view
     HintView() { setInterceptsMouseClicks (false, false); }
+    void paintBig (juce::Graphics&);
     void paint (juce::Graphics&) override;
 };
 
@@ -342,7 +344,7 @@ private:
     ListenBox listenBox;
     ResponseView view;
     ResultView resultView;
-    HintView hintView;
+    HintView hintView, zoneCard;
     ChoiceGrid toolGrid;
     juce::Label toolLbl, hint;
 

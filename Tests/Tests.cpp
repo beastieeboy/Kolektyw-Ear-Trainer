@@ -166,6 +166,7 @@ int main (int argc, char** argv)
             m5.setLevel (39);
             m5.board.toggle (3, 1);
             m5.board.testHover (3, m5.board.bandPoint (3, 9.0));
+            if (m5.board.onHover) m5.board.onHover (m5.board.freqs[3]);
             snap (m5, "/tmp/ket-small.png");
             m5.testSideHidden (true);
             snap (m5, "/tmp/ket-wide.png");
