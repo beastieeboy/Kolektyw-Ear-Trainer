@@ -278,8 +278,14 @@ static void testDevices()
     }
     {
         hw = { bh, mic, spk, multi }; hwDefaultOut = "Multi-Output Device";
+        // CoreAudio does not know the fake device, so the answer about its contents is supplied here.
+        const auto real = MainComponent::containsBlackHole;
+        MainComponent::containsBlackHole = [] (const juce::String& n) { return n == "Multi-Output Device"; };
+        {
         MainComponent m (false); plug (m);
         CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers", "Multi-Output with BlackHole is not used: %s", pairOf (m).toRawUTF8());
+        }
+        MainComponent::containsBlackHole = real;
     }
     {
         hw = { bh, mic, spk, call }; hwDefaultOut = "AirPods";

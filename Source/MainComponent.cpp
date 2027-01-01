@@ -1402,12 +1402,13 @@ MainComponent::~MainComponent()
 #if JUCE_MAC
 bool aggregateContainsBlackHole (const juce::String& deviceName);   // AudioDevices.mm
 #else
-static bool aggregateContainsBlackHole (const juce::String& n) { return n.containsIgnoreCase ("Multi-Output"); }
+static bool aggregateContainsBlackHole (const juce::String&) { return false; }
 #endif
+bool (*MainComponent::containsBlackHole) (const juce::String&) = aggregateContainsBlackHole;
 
 // Playing into BlackHole (also through a Multi-Output Device that contains it) would feed our output
 // straight back into our input.
-static bool isLoopOutput (const juce::String& name) { return name.containsIgnoreCase ("BlackHole") || aggregateContainsBlackHole (name); }
+static bool isLoopOutput (const juce::String& name) { return name.containsIgnoreCase ("BlackHole") || MainComponent::containsBlackHole (name); }
 
 // The app owns the device choice: input = BlackHole (or what was picked by hand in "Audio…"), never a
 // microphone by accident; output = the choice from the list or the macOS default. JUCE falls back to default

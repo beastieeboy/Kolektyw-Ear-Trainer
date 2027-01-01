@@ -207,6 +207,7 @@ public:
     void applyDevices();
     void pollDevices();
     juce::String audioProblem();
+    static bool (*containsBlackHole) (const juce::String& outputName);   // replaced in tests
     juce::AudioDeviceManager deviceManager;
     juce::PropertiesFile* settings() { return props.get(); }
     juce::String statusText() const { return status.main + "|" + status.was + "|" + status.mine; }
