@@ -57,28 +57,13 @@ private:
     int cols = 0, selected = 0, hover = -1;
 };
 
-// Numbered navigation in the dark sidebar.
-class SideNav : public juce::Component
-{
-public:
-    struct Item { juce::String title, sub; };
-    std::vector<Item> items;
-    int active = 2;
-    std::function<void (int)> onPick;
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseMove (const juce::MouseEvent& e) override { const int h = (int) (e.position.y / itemH); if (h != hover) { hover = h; repaint(); } }
-    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
-    static constexpr float itemH = 62.0f;
-private:
-    int hover = -1;
-};
-
-// Top info bar: exercise, mode, total score, quizzes.
+// Top info bar: exercise, score, streak. A click opens the session statistics.
 class InfoBar : public juce::Component
 {
 public:
-    juce::String exercise, exerciseSub, mode = T ("Zgadnij"), total = T ("–"), quizzes = "0";
+    juce::String exercise, exerciseSub, total = T ("–"), streak = "0";
+    std::function<void()> onClick;
+    void mouseUp (const juce::MouseEvent& e) override { if (onClick && getLocalBounds().contains (e.getPosition())) onClick(); }
     void paint (juce::Graphics&) override;
 };
 
@@ -95,20 +80,6 @@ private:
     juce::Rectangle<float> seg (int i) const;
 };
 
-class ResponseView : public juce::Component
-{
-public:
-    void paint (juce::Graphics&) override;
-    void setCurves (bool showTask, std::vector<EqMove> t, bool showAnswer, std::vector<EqMove> a)
-    { st = showTask; tm = std::move (t); sa = showAnswer; am = std::move (a); repaint(); }
-    void setMarks (std::vector<float> f) { marks = std::move (f); repaint(); }
-    int score = -1;
-private:
-    bool st = false, sa = false;
-    std::vector<EqMove> tm, am;
-    std::vector<float> marks;
-};
-
 // Candidate bands as dots on an EQ graph: drag a dot up (boost) or down (cut). After checking the task curve and dots appear too.
 class BandBoard : public juce::Component
 {
@@ -123,23 +94,24 @@ public:
     std::vector<int> pts;
     int dirMode = 3;
     int maxSel = 1;
+    float range = 13.0f;       // dB shown above and below zero; grows after the check when the curves need it
     float gainDb = 9.0f, q = 1.2f;
     bool locked = false;
     std::vector<EqMove> task;
     bool showTask = false, noChange = false;
-    int score = -1;
     int listen = 1;            // what you hear: 0 clean, 1 EQ (task), 2 my answer
     int verdict = -1;          // after check: 1 correct, 0 wrong
     std::function<void()> onChange;
     std::function<void()> onTooMany;
-    std::function<void (float)> onHover;
+    std::function<void (float, const Zone*)> onHover;   // band under the mouse (or -1) and its zone; a zone pill gives only the zone
+    void fitRange();
 
     void setBands (std::vector<float> f) { freqs = std::move (f); clear(); }
     void clear()
     {
         const auto n = freqs.size();
         sel.assign (n, 0); selType.assign (n, 0); truthType.assign (n, 0); truth.assign (n, 0); pts.assign (n, -1); pairCol.assign (n, -1);
-        locked = false; showTask = false; noChange = false; score = -1; verdict = -1; task.clear(); repaint();
+        locked = false; showTask = false; noChange = false; range = 13.0f; verdict = -1; task.clear(); repaint();
     }
     int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
     std::vector<EqMove> answerMoves() const;
@@ -148,52 +120,54 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent& e) override;
-    void mouseExit (const juce::MouseEvent&) override { hover = -1; if (onHover) onHover (-1.0f); repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; hoverZone = nullptr; repaint(); }
     void toggle (int idx, int dir);
     void setSel (int idx, int dir);
     void testHover (int i, juce::Point<float> m) { hover = i; mouse = m; repaint(); }   // offline snapshot only
     juce::Point<float> bandPoint (int i, double db) const { return { xFor (freqs[(size_t) i]), yFor (db) }; }
 private:
     juce::Rectangle<float> plot() const;
+    juce::Rectangle<float> dbArea() const { return plot().withTrimmedTop (62.0f); }   // the zone pills have the strip above
+    // one place that decides the colour of a band: dot, label, pill and piano key always agree
+    enum class Mark { None, Mine, Hit, Wrong, Missed };
+    Mark mark (int i) const;
+    static juce::Colour markCol (Mark);
+    std::vector<std::pair<juce::Rectangle<float>, const Zone*>> zonePills (const juce::Font&) const;
+    const Zone* pillAt (juce::Point<float>) const;
+    const Zone* hoverZone = nullptr;
     float xFor (double f) const;
     float yFor (double db) const;
     int hitIndex (juce::Point<float> p) const;
     int dirFor (float y) const;
-    int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0;
+    int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0, startType = Bell;
     juce::Point<float> mouse;
-    void paintZoneOnPlot (juce::Graphics&, juce::Rectangle<float> a, int focus);
+    void paintZoneOnPlot (juce::Graphics&, juce::Rectangle<float> a, const Zone*);
     void paintPiano (juce::Graphics&, juce::Rectangle<float> r, int focus);
     void paintTip (juce::Graphics&, int focus);
 };
 
+// Card with the description of a band or a whole zone.
 class HintView : public juce::Component
 {
 public:
-    float freq = -1.0f;
-    bool big = false;   // the large card in the top row of the training view
+    void show (float f, const Zone* z) { if (f == freq && z == zone) return; freq = f; zone = z; repaint(); }
     HintView() { setInterceptsMouseClicks (false, false); }
-    void paintBig (juce::Graphics&);
     void paint (juce::Graphics&) override;
+    float shownFreq() const { return freq; }
+private:
+    float freq = -1.0f;
+    const Zone* zone = nullptr;
 };
 
-// Question before checking, result (EQ vs TY) after.
-class ResultView : public juce::Component
+// The strip under the graph: what to do now, or (after checking) what it was and what you marked.
+class StatusLine : public juce::Component
 {
 public:
+    juce::String main, small, problem;      // problem (audio) replaces the small line
+    bool warn = false, checked = false, correct = false;
+    juce::String was, mine;
+    StatusLine() { setInterceptsMouseClicks (false, false); }
     void paint (juce::Graphics&) override;
-    bool shown = false;
-    juce::String question, taskTxt, ansTxt, note;
-    int pts = 0;
-    bool perfect = false;
-};
-
-class StatsView : public juce::Component
-{
-public:
-    void paint (juce::Graphics&) override;
-    int answered = 0, avg = 0, exact = 0, streak = 0, best = 0, total = -1;
-    std::vector<int> history;
-    juce::StringArray weak;
 };
 
 class Meter : public juce::Component
@@ -205,17 +179,9 @@ private:
     float level = 0;
 };
 
-// Light card behind a group of controls.
-class Card : public juce::Component
-{
-public:
-    juce::String title, sub;
-    Card() { setInterceptsMouseClicks (false, false); }
-    void paint (juce::Graphics&) override;
-};
-
 class MainComponent : public juce::Component,
                       private juce::AudioIODeviceCallback,
+                      private juce::ChangeListener,
                       private juce::Timer
 {
 public:
@@ -233,13 +199,24 @@ public:
     void checkAnswer();
     void setListen (Listen l);
     void setLevel (int l);
-    void showPage (int p);
+    void advance();                 // after the check: next question (and the next level, when a round was just won)
+    void requestCheck (bool fromKey);
+    void stepLevel (int dir);
+    bool keyStateChanged (bool isKeyDown) override;
+    void startAudio();
+    void applyDevices();
+    void pollDevices();
+    juce::String audioProblem();
+    static bool (*containsBlackHole) (const juce::String& outputName);   // replaced in tests
+    juce::AudioDeviceManager deviceManager;
+    juce::PropertiesFile* settings() { return props.get(); }
+    juce::String statusText() const { return status.main + "|" + status.was + "|" + status.mine; }
+    float cardFreq() const { return zoneCard.shownFreq(); }
+    void undoTeacher();
     bool wantsVibrancy() const { return glassBtn.getToggleState(); }
     void setTranslucent (bool t) { translucent = t; repaint(); }
     bool translucent = false;
     std::vector<EqMove> taskMoves;
-
-    enum Page { PagePlayer = 0, PageExercise = 1, PageTraining = 2, PageStats = 3 };
 
 private:
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
@@ -256,18 +233,17 @@ private:
     float currentGain() const;
     float currentQ() const;
     void saveSettings();
-    void pickDefaultDevices();
+    void updateStatus();
+    void statsMenu();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void setTool (int t);
     int typeMode() const { return juce::jmax (1, typeGrid.getSelected()); } // 1 bell, 2 shelves, 3 both
-    void layoutPlayer (juce::Rectangle<int>);
-    void layoutExercise (juce::Rectangle<int>);
     void layoutTraining (juce::Rectangle<int>);
 
-    juce::AudioDeviceManager deviceManager;
     std::unique_ptr<juce::PropertiesFile> props;
     bool audioOpen = false;
     Look look;
-    int page = PageTraining;
+    juce::TooltipWindow tooltips { this, 600 };
 
     // sidebar + top bar
     LogoComponent logo;
@@ -275,7 +251,6 @@ private:
     bool sideHidden = false;
     void setSideHidden (bool h);
     std::vector<juce::Component*> sideComponents();
-    SideNav nav;
     InfoBar info;
     Meter inMeter;
     juce::Slider outGain;
@@ -286,15 +261,16 @@ private:
     juce::String outChoice;       // "" = system default output
     int outPoll = 0;
     void refreshOutputs (bool force);
-    void applyOutput();
+    juce::String inChoice;        // "" = the first BlackHole; a microphone is used only when picked by hand
+    juce::String wantIn, wantOut, failedPair, audioErr;
+    int problemPoll = 0, silentTicks = 0, retryPoll = 0;
+    juce::Component::SafePointer<juce::DialogWindow> audioDlg;
     juce::String systemOutput (juce::AudioIODeviceType*) const;
-    juce::Label outLbl, inLbl, keysLbl;
+    juce::Label outLbl, inLbl;
 
-    // page 1: player
-    Card srcCard, optCard;
+    // player
     ChoiceGrid sourceGrid;
     juce::TextButton audioBtn;
-    juce::Label deviceInfo, routeHelp;
     juce::ToggleButton matchBtn, autoEqBtn, noChangeBtn, glassBtn, teacherBtn;
 
     // teacher mode (right panel)
@@ -306,13 +282,18 @@ private:
     void classMenu();
     void renameClassDialog();
     void importClasses();
-    juce::TextButton addClassBtn, addStudentBtn, newRoundBtn, csvBtn;
-    ChoiceGrid viewGrid, stepGrid;
-    juce::Label teacherTitle, roundLbl, stepLbl, teacherNote;
+    juce::TextButton addClassBtn, addStudentBtn, newRoundBtn, csvBtn, undoBtn;
+    ChoiceGrid viewGrid;
+    juce::Label teacherTitle, roundLbl, teacherNote;
     SpotifyBar spotify;
     juce::Rectangle<float> teacherPanel;
     std::unique_ptr<juce::AlertWindow> dialog;
-    int awardCount = 0;
+    struct Undo { std::vector<SchoolClass> classes; int current, level; juce::String what; };
+    std::deque<Undo> undo;
+    void pushUndo (const juce::String& what);
+    void note (const juce::String& text, bool important = false);
+    std::vector<juce::Component*> teacherComponents();
+    bool levelUpPending = false;
     bool teacherOn() const { return teacherBtn.getToggleState(); }
     void refreshTeacher();
     void addClassDialog();
@@ -324,6 +305,8 @@ public:
     int getLevel() const { return level; }
     SpotifyBar& spotifyBar() { return spotify; }
     void testSideHidden (bool h) { setSideHidden (h); }
+    void endRoundNow();
+    bool teacherVisible() const { return teacherOn() && (sideHidden || getWidth() >= 1500); }
 private:
     void endRound();
     void layoutTeacher (juce::Rectangle<int>);
@@ -332,38 +315,30 @@ public:
     TeacherStore& teacherStore() { return tstore; }
 private:
 
-    // page 2: exercise
-    Card levelCard, designCard;
+    // exercise
     juce::Label levelVal, levelInfo;
-    juce::TextButton levelDown, levelUp, startBtn;
+    juce::TextButton levelDown, levelUp;
     juce::Label bandsLbl, corrLbl, typeLbl, gainLbl, dirLbl, qLbl;
     ChoiceGrid bandsGrid, corrGrid, typeGrid, gainGrid, dirGrid, qGrid;
 
-    // page 3: training
+    // training
     juce::TextButton actionBtn, skipBtn;
     ListenBox listenBox;
-    ResponseView view;
-    ResultView resultView;
-    HintView hintView, zoneCard;
+    HintView zoneCard;
+    StatusLine status;
+    bool confirmIncomplete = false, enterHeld = false, nHeld = false;
+    juce::uint32 checkedAt = 0;
     ChoiceGrid toolGrid;
-    juce::Label toolLbl, hint;
+    juce::Label toolLbl;
 
-    // page 4: stats
-    Card statCard;
-    StatsView stats;
-    juce::TextButton resetStatsBtn;
-
-    std::vector<juce::Component*> pages[4];
-    std::vector<juce::Component*> unused;
     juce::Image wall;
-    juce::Rectangle<float> sidePanel, ioPill, outPill;
+    juce::Rectangle<float> sidePanel, ioPill;
     std::vector<juce::Rectangle<float>> groups;
 
     std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };
     int level = 1;
     bool checked = false;
-    int qCount = 0, ptsSum = 0, exact = 0, streak = 0, bestStreak = 0, answeredCount = 0;
-    std::deque<int> last50;
+    int ptsSum = 0, streak = 0, bestStreak = 0, answeredCount = 0, skipped = 0;
     std::map<int, std::pair<int,int>> perFreq; // freq*10 -> (asked, exact)
     Listen listenState = Listen::Clean;
 

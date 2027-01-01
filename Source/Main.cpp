@@ -29,9 +29,22 @@ private:
             setResizable (true, true);
             setResizeLimits (1240, 800, 3000, 2000);
             centreWithSize (getWidth(), getHeight());
+            const auto saved = mc->settings()->getValue ("window");
+            if (saved.isNotEmpty()) restoreWindowStateFromString (saved);
+            // never wider or higher than the screen: in teacher mode the +1 buttons sit at the right edge
+            if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getBounds()))
+            {
+                auto area = d->userArea;
+                area.removeFromTop (28);   // title bar
+                setBounds (getBounds().constrainedWithin (area));
+            }
             setVisible (true);
             if (glass && sl::enableVibrancy (*this)) mc->setTranslucent (true);
             getContentComponent()->grabKeyboardFocus();
+        }
+        ~Window() override
+        {
+            if (auto* mc = dynamic_cast<sl::MainComponent*> (getContentComponent())) mc->settings()->setValue ("window", getWindowStateAsString());
         }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };

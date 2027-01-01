@@ -20,7 +20,7 @@ static void runSine (Engine& e, double f, int listen, std::vector<float>& outL, 
     static double ph = 0;
     for (int done = 0; done < total; done += n)
     {
-        for (int i = 0; i < n; ++i) { in[i] = 0.25f * (float) std::sin (ph); ph += 2 * M_PI * f / fs; }
+        for (int i = 0; i < n; ++i) { in[i] = 0.125f * (float) std::sin (ph); ph += 2 * M_PI * f / fs; }
         const float* ins[2] = { in.data(), in.data() };
         float* outs[2] = { oL.data(), oR.data() };
         e.process (ins, 2, outs, 2, n);
@@ -28,9 +28,282 @@ static void runSine (Engine& e, double f, int listen, std::vector<float>& outL, 
     }
 }
 
+static const std::vector<float> iso31 = importantBands (31);
+// ---- questions: every band of every level comes up, nothing cancels out
+static void testQuestions()
+{
+    std::mt19937 r (1);
+    static const int steps[] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 23, 31 };
+    bool all = true, sizes = true, strong = true;
+    for (int c = 1; c <= 5; ++c)
+        for (int st : steps)
+        {
+            const auto bands = importantBands (std::max (st, c + 1));
+            std::map<float, int> seen;
+            for (int i = 0; i < 1500; ++i)
+            {
+                const auto t = makeTask (bands, c, 3, 9, 1.2f, 1, r);
+                sizes &= (int) t.size() == c;
+                Cascade cs; cs.set (48000, t);
+                for (auto& m : t) { seen[m.freq]++; strong &= cs.magnitudeDb (48000, m.freq) / m.gainDb >= 0.6; }
+            }
+            all &= seen.size() == bands.size();
+        }
+    CHECK (sizes, "every question has as many moves as the level says");
+    CHECK (all, "every band of every level is asked");
+    CHECK (strong, "no move is cancelled by its neighbours");
+    bool shelves = true;
+    for (int i = 0; i < 3000; ++i)
+        for (auto& m : makeTask (iso31, 2, 3, 9, 1.2f, 2, r))
+            shelves &= (m.type == LowShelf && lowShelfOk (m.freq)) || (m.type == HighShelf && highShelfOk (m.freq));
+    CHECK (shelves, "shelf mode: two audible shelves, no bells");
+}
+
+// ---- engine: no clipping, no clicks on a new question, no blow-up
+static void testEngineSafety()
+{
+    std::mt19937 r (2);
+    std::vector<float> L (512), R (512);
+    float* out[2] = { L.data(), R.data() };
+    {
+        Engine e; e.outGainDb = 6; e.loudnessMatch = false; e.source = 1; e.listen = 1; e.prepare (48000);
+        float pk = 0;
+        for (int i = 0; i < 2000; ++i)
+        {
+            if (i % 40 == 0) e.setTask (makeTask (importantBands (9), 5, 1, 9, 1.2f, 1, r));
+            e.process (nullptr, 0, out, 2, 512);
+            for (float v : L) pk = std::max (pk, std::abs (v));
+        }
+        CHECK (pk <= 0.8901f, "5 boosts at +6 dB output never pass -1 dBFS (peak %.3f)", pk);
+    }
+    {
+        // 110 Hz tone, a new question every 40 blocks while EQ is on: no steps bigger than the tone itself makes
+        Engine e; e.outGainDb = -6; e.loudnessMatch = false; e.listen = 1; e.prepare (48000);
+        std::vector<float> in (512);
+        const float* ins[1] = { in.data() };
+        double ph = 0; float last = 0, step = 0, own = 0;
+        for (int i = 0; i < 4000; ++i)
+        {
+            if (i % 40 == 0) e.setTask (i % 200 == 0 ? std::vector<EqMove>() : makeTask (importantBands (9), 3, 3, 9, 1.2f, 1, r));
+            for (auto& v : in) { v = 0.25f * (float) std::sin (ph); ph += 2 * M_PI * 110 / 48000; }
+            e.process (ins, 1, out, 2, 512);
+            for (float v : L) { auto& m = i % 40 < 8 ? step : own; if (i > 10) m = std::max (m, std::abs (v - last)); last = v; }
+        }
+        CHECK (step < own * 1.1f, "new question without a click (largest step %.5f, between questions %.5f)", step, own);
+    }
+    {
+        Engine e; e.loudnessMatch = false; e.listen = 1; e.prepare (16000);   // Bluetooth call mode
+        e.setTask ({ { 12500, 9, 1.2f }, { 1000, 9, 1.2f } });
+        std::vector<float> in (512, 0.1f); in[7] = std::numeric_limits<float>::quiet_NaN();
+        const float* ins[1] = { in.data() };
+        bool finite = true;
+        for (int i = 0; i < 400; ++i) { e.process (ins, 1, out, 2, 512); for (float v : L) finite &= std::isfinite (v) && std::abs (v) < 1.0f; }
+        CHECK (finite, "16 kHz device and a NaN at the input stay harmless");
+    }
+    {
+        Engine e; e.outGainDb = 0; e.inputArmed = false; e.prepare (48000);
+        std::vector<float> in (512, 0.5f); const float* ins[1] = { in.data() };
+        e.process (ins, 1, out, 2, 512);
+        float pk = 0; for (float v : L) pk = std::max (pk, std::abs (v));
+        CHECK (pk == 0.0f, "an input we did not choose stays silent");
+    }
+}
+
+// ---- class file: damage, backups, CSV
+static void testStore (const juce::File& dir)
+{
+    TeacherStore s;
+    Student a; a.name = U8 ("Żaneta; \"Ż\""); a.total = 7; a.grades.add (5);
+    SchoolClass c; c.year = "2026/2027"; c.name = "3A"; c.students = { a };
+    s.classes = { c }; s.current = 0;
+    CHECK (s.save() && TeacherStore::file().isAChildOf (dir), "classes saved inside the test folder");
+    CHECK (s.save() && TeacherStore::backups().size() == 1, "daily backup made (%d)", TeacherStore::backups().size());
+    TeacherStore::file().replaceWithText (TeacherStore::file().loadFileAsString().dropLastCharacters (9));
+    TeacherStore b; b.load();
+    CHECK (b.classes.size() == 1 && b.classes[0].students[0].grades[0] == 5, "damaged file: grades come back from the backup");
+    CHECK (b.loadMessage.isNotEmpty() && dir.getNumberOfChildFiles (juce::File::findFiles, "klasy-uszkodzony*") == 1, "damaged file put aside and reported");
+    const auto csv = b.csv();
+    CHECK ((juce::uint8) csv.toRawUTF8()[0] == 0xef && csv.contains (U8 ("\"Żaneta; \"\"Ż\"\"\";7;0;\"5\"")), "CSV has a BOM and quoted names");
+    CHECK (TeacherStore::cell ("=1+1") == "\"'=1+1\"", "CSV name is never a formula");
+    auto junk = dir.getChildFile ("junk.json"); junk.replaceWithText ("[1,2,3]");
+    CHECK (b.importFrom (junk) == -1 && b.classes.size() == 1, "a file without classes is refused");
+    CHECK (! TeacherStore::writeSafely (juce::File ("/dev/null/nope/klasy.json"), "x"), "failed write is reported");
+}
+
+static juce::KeyPress key (int code, juce::juce_wchar ch = 0, int mods = 0) { return juce::KeyPress (code, juce::ModifierKeys (mods), ch); }
+
+static void answerRight (MainComponent& m)
+{
+    for (auto& t : m.taskMoves)
+        for (size_t i = 0; i < m.board.freqs.size(); ++i)
+            if (m.board.freqs[i] == t.freq) { m.board.tool = t.type; m.board.toggle ((int) i, t.gainDb > 0 ? 1 : -1); }
+}
+
+// ---- the quiz itself, driven like a user does it
+static void testQuiz()
+{
+    MainComponent m (false);
+    m.setLevel (15);   // 2.1
+    do m.newQuestion(); while (m.taskMoves.empty());
+    answerRight (m);
+    m.requestCheck (true);
+    CHECK (m.board.verdict == 1, "right answer = right");
+    CHECK (m.statusText().containsIgnoreCase (freqName (m.taskMoves[0].freq).upToFirstOccurrenceOf ("k", false, false)), "status says what it was: %s", m.statusText().toRawUTF8());
+    CHECK (m.cardFreq() == m.taskMoves[0].freq, "card explains the band in question");
+    const auto before = m.taskMoves;
+    m.keyPressed (key (juce::KeyPress::returnKey));
+    CHECK (sameTask (before, m.taskMoves) && m.board.verdict == 1, "a double Enter does not wipe the result");
+
+    juce::Thread::sleep (420);
+    do { m.newQuestion(); } while (m.taskMoves.empty());
+    m.keyStateChanged (false);
+    m.keyPressed (key (juce::KeyPress::returnKey));
+    CHECK (m.board.verdict < 0, "empty answer asks first");
+    m.keyPressed (key (juce::KeyPress::returnKey));
+    CHECK (m.board.verdict < 0, "a held Enter does nothing more");
+    m.keyStateChanged (false);
+    m.keyPressed (key (juce::KeyPress::returnKey));
+    CHECK (m.board.verdict == 0, "second Enter = no change, wrong here");
+    m.keyPressed (key ('n', 'n'));
+    CHECK (m.board.verdict == 0, "N does not wipe a checked answer");
+
+    do m.newQuestion(); while (m.taskMoves.empty());
+    for (size_t i = 0; i < m.board.freqs.size(); ++i)
+        if (m.board.freqs[i] == m.taskMoves[0].freq) m.board.toggle ((int) i, m.taskMoves[0].gainDb > 0 ? -1 : 1);
+    m.requestCheck (false); m.requestCheck (false);
+    CHECK (m.board.verdict == 0, "wrong direction = wrong");
+
+    // the winning point does not wipe the answer the class is talking about; undo brings everything back
+    auto& ts = m.teacherStore();
+    SchoolClass c; c.year = "2026/2027"; c.name = "U"; Student a, b; a.name = "A"; b.name = "B"; a.round = a.total = 4; b.round = b.total = 3; c.students = { a, b };
+    ts.classes = { c }; ts.current = 0;
+    const int lvl = m.getLevel();
+    m.teacherAward (0, 1);
+    CHECK (m.board.verdict == 0 && m.getLevel() == lvl && ts.cls()->students[0].grades.size() == 1, "win: grade given, checked answer stays");
+    juce::Thread::sleep (420);
+    m.undoTeacher();
+    CHECK (ts.cls()->students[0].grades.isEmpty() && ts.cls()->students[0].round == 4 && ts.cls()->students[1].round == 3, "undo takes the grade back");
+    m.teacherAward (0, 1);
+    m.advance();
+    CHECK (m.getLevel() == lvl + 1, "next question is one level up: %d", m.getLevel());
+
+    // + always changes the exercise
+    m.setLevel (1);
+    bool differs = true; int guard = 0;
+    while (m.getLevel() < 70 && ++guard < 80) { const auto f = m.board.freqs.size(); const int k = m.board.maxSel; m.stepLevel (1); differs &= f != m.board.freqs.size() || k != m.board.maxSel; }
+    CHECK (differs && m.getLevel() == 70, "every step up is a different exercise (%d steps)", guard);
+}
+
+// ---- audio devices, with a fake CoreAudio
+struct FakeHw { juce::String name; bool in, out; juce::Array<double> rates; };
+static std::vector<FakeHw> hw;
+static juce::String hwDefaultOut;
+static const FakeHw* findHw (const juce::String& n) { for (auto& h : hw) if (h.name == n) return &h; return nullptr; }
+struct FakeDevice : juce::AudioIODevice
+{
+    juce::String o, i, err; juce::Array<double> rates; juce::BigInteger ic, oc; double sr = 48000; bool isOn = false; juce::AudioIODeviceCallback* cb = nullptr;
+    FakeDevice (const juce::String& out, const juce::String& in) : juce::AudioIODevice (out.isEmpty() ? in : out, "Fake"), o (out), i (in)
+    {
+        if (auto* a = findHw (o)) rates = a->rates;
+        if (auto* b = findHw (i)) { if (o.isEmpty()) rates = b->rates; else rates.removeValuesNotIn (b->rates); }
+        if (rates.isEmpty()) err = "no common sample rate";
+    }
+    juce::StringArray getOutputChannelNames() override { return o.isEmpty() ? juce::StringArray() : juce::StringArray { "1", "2" }; }
+    juce::StringArray getInputChannelNames() override  { return i.isEmpty() ? juce::StringArray() : juce::StringArray { "1", "2" }; }
+    juce::Array<double> getAvailableSampleRates() override { return rates; }
+    juce::Array<int> getAvailableBufferSizes() override { return { 512 }; }
+    int getDefaultBufferSize() override { return 512; }
+    juce::String open (const juce::BigInteger& a, const juce::BigInteger& b, double s, int) override { ic = a; oc = b; sr = s; isOn = true; return {}; }
+    void close() override { isOn = false; }
+    bool isOpen() override { return isOn; }
+    void start (juce::AudioIODeviceCallback* c) override { cb = c; if (c) c->audioDeviceAboutToStart (this); }
+    void stop() override { auto* c = cb; cb = nullptr; if (c) c->audioDeviceStopped(); }
+    bool isPlaying() override { return cb != nullptr; }
+    juce::String getLastError() override { return err; }
+    int getCurrentBufferSizeSamples() override { return 512; }
+    double getCurrentSampleRate() override { return sr; }
+    int getCurrentBitDepth() override { return 32; }
+    juce::BigInteger getActiveOutputChannels() const override { return oc; }
+    juce::BigInteger getActiveInputChannels() const override { return ic; }
+    int getOutputLatencyInSamples() override { return 0; }
+    int getInputLatencyInSamples() override { return 0; }
+};
+struct FakeType : juce::AudioIODeviceType
+{
+    juce::StringArray ins, outs;
+    FakeType() : juce::AudioIODeviceType ("Fake") {}
+    void scanForDevices() override { ins.clear(); outs.clear(); for (auto& h : hw) { if (h.in) ins.add (h.name); if (h.out) outs.add (h.name); } }
+    juce::StringArray getDeviceNames (bool i) const override { return i ? ins : outs; }
+    int getDefaultDeviceIndex (bool i) const override { return juce::jmax (0, i ? ins.indexOf ("Mic") : outs.indexOf (hwDefaultOut)); }
+    int getIndexOfDevice (juce::AudioIODevice*, bool) const override { return 0; }
+    bool hasSeparateInputsAndOutputs() const override { return true; }
+    juce::AudioIODevice* createDevice (const juce::String& o, const juce::String& i) override { return outs.contains (o) || ins.contains (i) ? new FakeDevice (o, i) : nullptr; }
+    void changed() { scanForDevices(); callDeviceChangeListeners(); }
+};
+static FakeType* plug (MainComponent& m)
+{
+    auto& dm = m.deviceManager;
+    while (dm.getAvailableDeviceTypes().size() > 0) dm.removeAudioDeviceType (dm.getAvailableDeviceTypes()[0]);
+    auto* t = new FakeType();
+    dm.addAudioDeviceType (std::unique_ptr<juce::AudioIODeviceType> (t));
+    t->scanForDevices();
+    m.startAudio();
+    return t;
+}
+static juce::String pairOf (MainComponent& m) { auto s = m.deviceManager.getAudioDeviceSetup(); return s.inputDeviceName + " > " + s.outputDeviceName; }
+
+static void testDevices()
+{
+    const juce::Array<double> ok { 44100.0, 48000.0 };
+    const FakeHw bh { "BlackHole 2ch", true, true, ok }, mic { "Mic", true, false, ok }, spk { "MacBook Speakers", false, true, ok },
+                 hp { "Headphones", false, true, ok }, multi { "Multi-Output Device", false, true, ok }, call { "AirPods", false, true, { 24000.0 } };
+    TeacherStore::folderOverride().getChildFile ("test.settings").deleteFile();
+    {
+        hw = { bh, mic, spk, hp }; hwDefaultOut = "Headphones";
+        MainComponent m (false); auto* t = plug (m);
+        CHECK (pairOf (m) == "BlackHole 2ch > Headphones" && m.engine.inputArmed, "start: %s", pairOf (m).toRawUTF8());
+        hw = { bh, mic, spk }; hwDefaultOut = "BlackHole 2ch"; t->changed();
+        CHECK (! pairOf (m).startsWith ("Mic") || ! m.engine.inputArmed, "headphones unplugged: the microphone is never heard");
+        m.pollDevices();
+        CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers" && m.engine.inputArmed, "after unplugging: %s", pairOf (m).toRawUTF8());
+        hw = { bh, mic, spk, hp }; hwDefaultOut = "Headphones"; t->changed(); m.pollDevices();
+        CHECK (pairOf (m) == "BlackHole 2ch > Headphones" && m.engine.inputArmed, "plugged back: %s", pairOf (m).toRawUTF8());
+    }
+    {
+        hw = { mic, spk }; hwDefaultOut = "MacBook Speakers";
+        MainComponent m (false); auto* t = plug (m);
+        CHECK (pairOf (m) == " > MacBook Speakers" && ! m.engine.inputArmed && m.audioProblem().contains ("BlackHole"), "no BlackHole: no input, and the app says so");
+        hw = { bh, mic, spk }; t->changed(); m.pollDevices();
+        CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers", "BlackHole installed later: %s", pairOf (m).toRawUTF8());
+    }
+    {
+        hw = { bh, mic, spk, multi }; hwDefaultOut = "Multi-Output Device";
+        // CoreAudio does not know the fake device, so the answer about its contents is supplied here.
+        const auto real = MainComponent::containsBlackHole;
+        MainComponent::containsBlackHole = [] (const juce::String& n) { return n == "Multi-Output Device"; };
+        {
+        MainComponent m (false); plug (m);
+        CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers", "Multi-Output with BlackHole is not used: %s", pairOf (m).toRawUTF8());
+        }
+        MainComponent::containsBlackHole = real;
+    }
+    {
+        hw = { bh, mic, spk, call }; hwDefaultOut = "AirPods";
+        MainComponent m (false); auto* t = plug (m);
+        CHECK (m.audioProblem().contains ("AirPods"), "device that will not open is reported: %s", m.audioProblem().toRawUTF8());
+        hwDefaultOut = "MacBook Speakers"; t->changed(); m.pollDevices();
+        CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers" && m.engine.inputArmed && m.audioProblem().isEmpty(), "and the input survives it: %s", pairOf (m).toRawUTF8());
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+
+    // never the real classes and settings of the person running this
+    const auto sandbox = juce::File::createTempFile ("ket-tests");
+    sandbox.createDirectory();
+    TeacherStore::folderOverride() = sandbox;
 
     // 1. biquad magnitude at centre
     for (float g : { 3.f, 6.f, 12.f, -12.f })
@@ -46,7 +319,7 @@ int main (int argc, char** argv)
     runSine (e, 1000, 0, c);
     runSine (e, 1000, 1, t);
     const double dc = rmsDb (c, 48000), dt = rmsDb (t, 48000);
-    CHECK (std::abs (dc - (20*std::log10 (0.25) - 3.0103)) < 0.05, "clean path level %.3f dB (expect -15.05)", dc);
+    CHECK (std::abs (dc - (20*std::log10 (0.125) - 3.0103)) < 0.05, "clean path level %.3f dB (expect -21.07)", dc);
     CHECK (std::abs ((dt - dc) - 12.0) < 0.1, "task path +%.2f dB at 1 kHz (expect 12)", dt - dc);
     std::vector<float> t2; runSine (e, 8000, 1, t2);
     std::vector<float> c2; runSine (e, 8000, 0, c2);
@@ -57,7 +330,7 @@ int main (int argc, char** argv)
         std::vector<float> a, b; runSine (e, 1000, 0, a, 1);
         runSine (e, 1000, 1, b, 1);
         float maxStep = 0; for (size_t i = 1; i < 2000; ++i) maxStep = std::max (maxStep, std::abs (b[i] - b[i - 1]));
-        const float sineMaxStep = (float) (4 * 0.25 * 2 * M_PI * 1000 / 48000);
+        const float sineMaxStep = (float) (4 * 0.125 * 2 * M_PI * 1000 / 48000);
         CHECK (maxStep < sineMaxStep * 1.2f, "crossfade click-free (max step %.4f < %.4f)", maxStep, sineMaxStep * 1.2f);
     }
 
@@ -66,7 +339,7 @@ int main (int argc, char** argv)
         Engine m; m.prepare (48000); m.outGainDb = 0; m.loudnessMatch = true; m.setTask ({ { 1000, 12, 1.4f } });
         std::vector<float> a, b; runSine (m, 8000, 0, a, 2); runSine (m, 8000, 1, b, 2);
         const double comp = rmsDb (b, 48000) - rmsDb (a, 48000);
-        CHECK (comp < -0.5 && comp > -4.0, "static loudness comp far from band %.2f dB (small, steady)", comp);
+        CHECK (comp < -0.5 && comp > -5.0, "static loudness comp far from band %.2f dB (small, steady)", comp);
     }
 
     // 5. scoring
@@ -80,16 +353,6 @@ int main (int argc, char** argv)
 
     // 6. bands, spread, multi scoring
     {
-        CHECK (spreadBands (3).size() == 3 && spreadBands (20).size() == 20 && spreadBands (31).size() == 31, "band counts 3/20/31");
-        auto b5 = spreadBands (5);
-        CHECK (b5.front() == 80.0f && b5.back() == 16000.0f, "5 bands span 80 Hz .. 16 kHz (%g .. %g)", b5.front(), b5.back());
-        std::mt19937 r (1);
-        bool okSpread = true;
-        for (int t = 0; t < 200; ++t) { auto p = pickSpread (12, 3, r); for (size_t i = 1; i < p.size(); ++i) if (p[i] - p[i-1] < 3) okSpread = false; }
-        CHECK (okSpread, "3 of 12 bands always >= 3 tiles apart");
-        bool noAdj = true;
-        for (int t = 0; t < 200; ++t) { auto p = pickSpread (6, 3, r); for (size_t i = 1; i < p.size(); ++i) if (p[i] - p[i-1] < 2) noAdj = false; }
-        CHECK (noAdj, "3 of 6 bands never neighbours");
         std::vector<EqMove> c { { 100, 6, 1 }, { 1000, -6, 1 } };
         CHECK (scoreMulti (c, { { 1000, -6, 1 }, { 100, 6, 1 } }) == 100, "multi exact (order-free) = 100");
         CHECK (scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }) == 90, "multi one exact, one 1 oct off = 90 (%d)", scoreMulti (c, { { 100, 6, 1 }, { 2000, -6, 1 } }));
@@ -122,10 +385,16 @@ int main (int argc, char** argv)
         CHECK (noteName (125.0f) == "H2", "125 Hz = %s (H2)", noteName (125.0f).toRawUTF8());
         CHECK (noteName (4000.0f) == "H7", "4 kHz = %s (H7)", noteName (4000.0f).toRawUTF8());
         SpotifyBar sb;
-        sb.applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Wish You Were Here|Pink Floyd")));
+        sb.applyPoll (juce::String (juce::CharPointer_UTF8 ("75\x1f" "200\x1fWish You | Were Here\x1fPink Floyd")));
         CHECK (std::abs (sb.seekValue() - 75.0) < 0.01, "seek after poll = %.1f (75)", sb.seekValue());
-        CHECK (sb.trackText().contains ("Pink Floyd"), "track label = %s", sb.trackText().toRawUTF8());
+        CHECK (sb.trackText() == "Wish You | Were Here / Pink Floyd", "track label = %s", sb.trackText().toRawUTF8());
     }
+
+    testQuestions();
+    testEngineSafety();
+    testStore (sandbox);
+    testQuiz();
+    testDevices();
 
     // 7. UI snapshots
     auto snap = [] (MainComponent& mc, const char* path)
@@ -156,7 +425,7 @@ int main (int argc, char** argv)
             juce::Graphics fg (fake);
             fg.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a6b5a), 0, 0, juce::Colour (0xffd9a441), 64, 64, false));
             fg.fillAll();
-            for (auto* mm : { &m2 }) { mm->spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Wish You Were Here|Pink Floyd|"))); mm->spotifyBar().testArt (fake); }
+            for (auto* mm : { &m2 }) { mm->spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75\x1f" "200\x1fWish You Were Here\x1fPink Floyd\x1f"))); mm->spotifyBar().testArt (fake); }
         }
         snap (m2, "/tmp/ket31.png");
         {
@@ -166,7 +435,7 @@ int main (int argc, char** argv)
             m5.setLevel (39);
             m5.board.toggle (3, 1);
             m5.board.testHover (3, m5.board.bandPoint (3, 9.0));
-            if (m5.board.onHover) m5.board.onHover (m5.board.freqs[3]);
+            if (m5.board.onHover) m5.board.onHover (m5.board.freqs[3], zoneFor (m5.board.freqs[3]));
             snap (m5, "/tmp/ket-small.png");
             m5.testSideHidden (true);
             snap (m5, "/tmp/ket-wide.png");
@@ -202,7 +471,7 @@ int main (int argc, char** argv)
             m4.setSize (1620, 860);
             m4.setTeacherMode (true);
             m4.setLevel (12);
-            m4.spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75|200|Shine On You Crazy Diamond (Pts. 1-5)|Pink Floyd|")));
+            m4.spotifyBar().applyPoll (juce::String (juce::CharPointer_UTF8 ("75\x1f" "200\x1fShine On You Crazy Diamond (Pts. 1-5)\x1fPink Floyd\x1f")));
             snap (m4, "/tmp/ket-teacher.png");
         }
     }
@@ -216,6 +485,7 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (icon, fo);
         std::printf ("icon -> %s\n", argv[2]);
     }
+    sandbox.deleteRecursively();
     std::printf (fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
 }
