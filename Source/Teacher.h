@@ -26,8 +26,9 @@ struct SchoolClass
     juce::String label() const { return year + " " + name; }
 };
 
-// 5 points in a round = grade 5, 10 points = grade 6.
-inline int gradeFor (int roundPts) { return roundPts >= 10 ? 6 : roundPts >= 5 ? 5 : 0; }
+inline juce::String U8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
+inline bool sameName (const juce::String& a, const juce::String& b) { return a.trim().equalsIgnoreCase (b.trim()); }
+
 // a round ends when the first student reaches this many points
 constexpr int kRoundTarget = 5;
 // grade for winning a round: (5), or (6) once the student already holds a 5 or 6
@@ -56,59 +57,96 @@ public:
     }
     juce::String currentYear() const { return juce::isPositiveAndBelow (current, (int) classes.size()) ? classes[(size_t) current].year : juce::String(); }
 
-    // merge another klasy.json: new classes are added, known classes get the missing students
+    // merge another klasy.json: new classes are added, known classes get the missing students.
+    // Returns the number of added students, or -1 when this is not a file with classes.
     int importFrom (const juce::File& f)
     {
         TeacherStore other;
-        other.parse (juce::JSON::parse (f.loadFileAsString()));
+        if (! other.parse (f.loadFileAsString()) || other.classes.empty()) return -1;
+        backup ("przed-importem");
         int added = 0;
         for (auto& oc : other.classes)
         {
-            SchoolClass* mine = nullptr;
-            for (auto& c : classes) if (c.year == oc.year && c.name == oc.name) mine = &c;
+            SchoolClass* mine = find (oc.year, oc.name);
             if (mine == nullptr) { classes.push_back (oc); added += (int) oc.students.size(); continue; }
             for (auto& s : oc.students)
-            {
-                bool have = false;
-                for (auto& m : mine->students) have |= m.name == s.name;
-                if (! have) { mine->students.push_back (s); ++added; }
-            }
+                if (! hasStudent (*mine, s.name)) { mine->students.push_back (s); ++added; }
         }
         if (current < 0 && ! classes.empty()) current = 0;
         return added;
     }
-
-    static juce::File file()
+    SchoolClass* find (const juce::String& year, const juce::String& name)
     {
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("Application Support").getChildFile ("Kolektyw Ear Trainer").getChildFile ("klasy.json");
+        for (auto& c : classes) if (sameName (c.year, year) && sameName (c.name, name)) return &c;
+        return nullptr;
+    }
+    static bool hasStudent (const SchoolClass& c, const juce::String& name)
+    {
+        for (auto& s : c.students) if (sameName (s.name, name)) return true;
+        return false;
     }
 
-    void load() { parse (juce::JSON::parse (file().loadFileAsString())); }
+    // ---- files. Tests set folderOverride(), so they can never touch the real classes or settings.
+    static juce::File& folderOverride() { static juce::File f; return f; }
+    static juce::File folder()
+    {
+        if (folderOverride() != juce::File()) return folderOverride();
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                   .getChildFile ("Application Support").getChildFile ("Kolektyw Ear Trainer");
+    }
+    static juce::File file()         { return folder().getChildFile ("klasy.json"); }
+    static juce::File backupFolder() { return folder().getChildFile ("Kopie klas"); }
 
-    void parse (const juce::var& v)
+    bool lastSaveOk = true;
+    juce::String loadMessage;   // set when the file was damaged
+
+    // A damaged file is put aside (never overwritten) and the newest good backup is used instead.
+    void load()
+    {
+        loadMessage = {};
+        classes.clear(); current = -1;
+        const auto f = file();
+        if (! f.existsAsFile() || parse (f.loadFileAsString())) return;
+        const auto aside = folder().getNonexistentChildFile ("klasy-uszkodzony " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d"), ".json");
+        if (! f.copyFileTo (aside)) { loadMessage = U8 ("Nie mogę odczytać pliku z klasami: ") + f.getFullPathName(); blocked = true; return; }
+        for (auto& b : backups())
+            if (parse (b.loadFileAsString()))
+            {
+                loadMessage = U8 ("Plik z klasami był uszkodzony. Wczytałam kopię: ") + b.getFileNameWithoutExtension() + ".";
+                return;
+            }
+        loadMessage = U8 ("Plik z klasami jest uszkodzony, a kopii nie ma. Odłożyłam go jako ") + aside.getFileName() + ".";
+    }
+
+    bool parse (const juce::String& text)
     {
         classes.clear(); current = -1;
-        if (auto* arr = v["classes"].getArray())
-            for (auto& c : *arr)
-            {
-                SchoolClass sc;
-                sc.year = c["year"].toString(); sc.name = c["name"].toString();
-                sc.rounds = juce::jmax (1, (int) c["rounds"]);
-                if (auto* st = c["students"].getArray())
-                    for (auto& s : *st)
-                    {
-                        Student x;
-                        x.name = s["name"].toString(); x.total = (int) s["total"]; x.round = (int) s["round"];
-                        if (auto* g = s["grades"].getArray()) for (auto& gv : *g) x.grades.add ((int) gv);
-                        sc.students.push_back (x);
-                    }
-                classes.push_back (sc);
-            }
+        juce::var v;
+        if (juce::JSON::parse (text, v).failed()) return false;
+        auto* arr = v["classes"].getArray();
+        if (arr == nullptr) return false;
+        for (auto& c : *arr)
+        {
+            SchoolClass sc;
+            sc.year = c["year"].toString().trim(); sc.name = c["name"].toString().trim();
+            if (sc.name.isEmpty()) continue;
+            sc.rounds = juce::jmax (1, (int) c["rounds"]);
+            if (auto* st = c["students"].getArray())
+                for (auto& s : *st)
+                {
+                    Student x;
+                    x.name = s["name"].toString().trim(); x.total = juce::jmax (0, (int) s["total"]); x.round = juce::jmax (0, (int) s["round"]);
+                    if (x.name.isEmpty()) continue;
+                    if (auto* g = s["grades"].getArray()) for (auto& gv : *g) if ((int) gv >= 1 && (int) gv <= 6) x.grades.add ((int) gv);
+                    sc.students.push_back (x);
+                }
+            classes.push_back (sc);
+        }
         current = classes.empty() ? -1 : juce::jlimit (0, (int) classes.size() - 1, (int) v["current"]);
+        return true;
     }
 
-    void save() const
+    juce::String toJson() const
     {
         juce::Array<juce::var> arr;
         for (auto& c : classes)
@@ -130,41 +168,102 @@ public:
         auto* root = new juce::DynamicObject();
         root->setProperty ("classes", arr);
         root->setProperty ("current", current);
-        file().getParentDirectory().createDirectory();
-        file().replaceWithText (juce::JSON::toString (juce::var (root)));
+        return juce::JSON::toString (juce::var (root));
+    }
+
+    bool save()
+    {
+        if (blocked) return lastSaveOk = false;
+        backup ({});   // once a day, before the first change
+        return lastSaveOk = writeSafely (file(), toJson());
+    }
+
+    // Copy of the file as it is on disk now. An empty label = the daily copy. The 30 newest stay.
+    void backup (const juce::String& label) const
+    {
+        const auto f = file();
+        if (! f.existsAsFile()) return;
+        const auto now = juce::Time::getCurrentTime();
+        const auto name = label.isEmpty() ? now.formatted ("%Y-%m-%d") : now.formatted ("%Y-%m-%d %H%M%S ") + label;
+        const auto b = backupFolder().getChildFile (name + ".json");
+        if (b.existsAsFile()) return;
+        TeacherStore check;
+        if (! check.parse (f.loadFileAsString())) return;
+        backupFolder().createDirectory();
+        f.copyFileTo (b);
+        auto all = backups();
+        for (int i = 30; i < all.size(); ++i) all[i].deleteFile();
+    }
+    static juce::Array<juce::File> backups()   // newest first
+    {
+        auto a = backupFolder().findChildFiles (juce::File::findFiles, false, "*.json");
+        std::sort (a.begin(), a.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName() > y.getFileName(); });
+        return a;
+    }
+
+    // Write next to the target, check what really landed on the disk, only then replace the target.
+    static bool writeSafely (const juce::File& target, const juce::String& text)
+    {
+        target.getParentDirectory().createDirectory();
+        juce::TemporaryFile tmp (target);
+        {
+            juce::FileOutputStream out (tmp.getFile());
+            if (! out.openedOk() || ! out.writeText (text, false, false, nullptr)) return false;
+            out.flush();
+            if (out.getStatus().failed()) return false;
+        }
+        juce::MemoryBlock back;
+        if (! tmp.getFile().loadFileAsData (back) || back.getSize() != text.getNumBytesAsUTF8()
+            || std::memcmp (back.getData(), text.toRawUTF8(), back.getSize()) != 0) return false;
+        return tmp.overwriteTargetFileWithTemporary();
     }
 
     SchoolClass* cls() { return juce::isPositiveAndBelow (current, (int) classes.size()) ? &classes[(size_t) current] : nullptr; }
 
-    // CSV summary of the whole game for the current class (Excel/Sheets with ; separator)
-    juce::File exportCsv() const
+    // one CSV cell: always quoted, and never read as a formula by a spreadsheet
+    static juce::String cell (juce::String t)
     {
-        if (! juce::isPositiveAndBelow (current, (int) classes.size())) return {};
+        if (t.isNotEmpty() && juce::String ("=+-@").containsChar (t[0])) t = "'" + t;
+        return "\"" + t.replace ("\"", "\"\"") + "\"";
+    }
+
+    // CSV summary of the whole game for the current class (Excel/Sheets with ; separator).
+    // The BOM at the start makes Excel read Polish letters correctly.
+    juce::String csv() const
+    {
         auto& c = classes[(size_t) current];
-        juce::String out = juce::String (juce::CharPointer_UTF8 ("Uczeń;Plusy łącznie;Plusy w tej turze;Oceny z tur\n"));
+        juce::String out = U8 ("\xef\xbb\xbfUczeń;Plusy łącznie;Plusy w tej turze;Oceny z tur\n");
         for (auto& s : c.students)
         {
             juce::StringArray g; for (int x : s.grades) g.add (juce::String (x));
-            out << s.name << ";" << s.total << ";" << s.round << ";" << g.joinIntoString (", ") << "\n";
+            out << cell (s.name) << ";" << s.total << ";" << s.round << ";" << cell (g.joinIntoString (", ")) << "\n";
         }
-        auto f = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
-                     .getNonexistentChildFile ("Ear Trainer " + c.label().replaceCharacters ("/\\:", "---") + " " + juce::Time::getCurrentTime().formatted ("%d.%m.%Y"), ".csv");
-        f.replaceWithText (out, false, false, "\n");
-        return f;
+        return out;
     }
+    // empty File = nothing was written
+    juce::File exportCsv() const
+    {
+        if (! juce::isPositiveAndBelow (current, (int) classes.size())) return {};
+        auto f = juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
+                     .getNonexistentChildFile ("Ear Trainer " + juce::File::createLegalFileName (classes[(size_t) current].label().replaceCharacters ("/\\:", "---"))
+                                               + " " + juce::Time::getCurrentTime().formatted ("%d.%m.%Y"), ".csv");
+        return writeSafely (f, csv()) ? f : juce::File();
+    }
+
+private:
+    bool blocked = false;   // the real file could not even be copied aside: do not write over it
 };
 
 // ---------------- Student list (rows: name, round dots, grade, +/−) ----------------
-class StudentList : public juce::Component
+class StudentList : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     TeacherStore* store = nullptr;
     bool summary = false;   // false: this round, true: whole game
     std::function<void (int)> onPlus, onMinus, onMenu;
-    static constexpr int rowH = 46;
+    static constexpr int rowH = 42;
 
     int rows() const { auto* c = store ? store->cls() : nullptr; return c ? (int) c->students.size() : 0; }
-    void refresh() { setSize (getWidth(), juce::jmax (rowH, rows() * rowH)); repaint(); }
 
     juce::Rectangle<float> plusBox (int i) const  { return { getWidth() - 40.0f, i * (float) rowH + 5.0f, 34.0f, rowH - 10.0f }; }
     juce::Rectangle<float> minusBox (int i) const { return { getWidth() - 76.0f, i * (float) rowH + 9.0f, 28.0f, rowH - 18.0f }; }
@@ -176,12 +275,11 @@ public:
         {
             g.setColour (col::muted);
             g.setFont (juce::FontOptions (14.0f));
-            g.drawFittedText (c == nullptr ? juce::String (juce::CharPointer_UTF8 ("Dodaj klasę przyciskiem „+ Klasa”."))
+            g.drawFittedText (c == nullptr ? juce::String (juce::CharPointer_UTF8 ("Dodaj klasę: przycisk „Klasa…”, potem „Nowa klasa…”."))
                                            : juce::String (juce::CharPointer_UTF8 ("Dodaj uczniów przyciskiem „+ Uczeń”.")),
                               getLocalBounds().reduced (6, 4), juce::Justification::topLeft, 3);
             return;
         }
-        // ranking order in summary view, list order in round view
         for (int i = 0; i < (int) c->students.size(); ++i)
         {
             auto& s = c->students[(size_t) i];
@@ -240,10 +338,10 @@ public:
             else
             {
                 juce::StringArray gs; for (int x : s.grades) gs.add (juce::String (x));
-                auto right = t.removeFromRight (t.getWidth() * 0.55f);
+                auto right = t.removeFromRight (t.getWidth() * 0.42f);
                 g.setColour (col::text);
                 g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
-                g.drawFittedText (s.name, t.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+                g.drawFittedText (s.name, t.toNearestInt(), juce::Justification::centredLeft, 2, 0.85f);
                 g.setColour (col::gold);
                 g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
                 g.drawText ("+" + juce::String (s.total), right.removeFromLeft (44), juce::Justification::centredLeft);
@@ -256,14 +354,14 @@ public:
     }
 
     int rowAt (juce::Point<float> p) const { const int i = (int) (p.y / rowH); return juce::isPositiveAndBelow (i, rows()) ? i : -1; }
-    void mouseMove (const juce::MouseEvent& e) override { const int h = rowAt (e.position); if (h != hover) { hover = h; repaint(); } }
+    void mouseMove (const juce::MouseEvent& e) override { const int h = rowAt (e.position); if (h != hover) { hover = h; setTooltip (h >= 0 ? store->cls()->students[(size_t) h].name : juce::String()); repaint(); } }
     void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
     void mouseDown (const juce::MouseEvent& e) override
     {
         const int i = rowAt (e.position);
         if (i < 0) return;
         if (e.mods.isPopupMenu()) { if (onMenu) onMenu (i); return; }
-        if (summary) return;
+        if (summary || e.getNumberOfClicks() > 1) return;   // the second half of a double click is not a second point
         if (minusBox (i).contains (e.position)) { if (onMinus) onMinus (i); }
         else if (onPlus) onPlus (i);    // click anywhere on the row = +1
     }
@@ -271,7 +369,7 @@ private:
     int hover = -1;
 };
 
-// ---------------- Spotify transport (AppleScript via osascript) ----------------
+// ---------------- Spotify transport (AppleScript, run inside the app) ----------------
 class SpotifyBar : public juce::Component, private juce::Timer
 {
 public:
@@ -384,12 +482,16 @@ private:
     juce::Image art;
     juce::String artUrl;
 
+    juce::String failedUrl;
+    juce::uint32 retryAt = 0;
+
     // fetch the cover once per track (about 640 px, ~100 kB download, ~1.6 MB in memory; only the current one is kept)
     void loadArt (const juce::String& url)
     {
-        if (url == artUrl) return;
+        if (url == artUrl || (url == failedUrl && juce::Time::getMillisecondCounter() < retryAt)) return;
         artUrl = url;
-        if (! url.startsWith ("https://")) { art = {}; repaint(); return; }
+        art = {}; repaint();
+        if (! url.startsWith ("https://")) return;
         juce::Thread::launch ([url, safe = juce::Component::SafePointer<SpotifyBar> (this)]
         {
             juce::MemoryBlock mb;
@@ -398,7 +500,10 @@ private:
                 img = juce::ImageFileFormat::loadFrom (mb.getData(), mb.getSize());
             juce::MessageManager::callAsync ([safe, url, img]
             {
-                if (safe != nullptr && safe->artUrl == url) { safe->art = img; safe->repaint(); }
+                if (safe == nullptr || safe->artUrl != url) return;
+                safe->art = img;
+                if (! img.isValid()) { safe->artUrl = {}; safe->failedUrl = url; safe->retryAt = juce::Time::getMillisecondCounter() + 15000; }
+                safe->repaint();
             });
         });
     }
@@ -414,12 +519,14 @@ private:
 #if JUCE_MAC
         if (! appIsRunning ("com.spotify.client")) { showState ("Spotify nie jest uruchomiony", false); return false; }
         int code = 0; juce::String err;
-        out = runAppleScript (body, code, err);
+        // without the timeout a hanging Spotify would freeze the whole window for two minutes
+        out = runAppleScript ("with timeout of 2 seconds\n" + body + "\nend timeout", code, err);
         if (code == -1743)
         {
             showState (juce::String (juce::CharPointer_UTF8 ("Brak zgody na Spotify. Kliknij, otworz\xc4\x99 Automatyzacj\xc4\x99")), true);
             return false;
         }
+        if (code == -1712) { hold = 15; showState ("Spotify nie odpowiada", false); return false; }
         if (code != 0) { showState ("Spotify: " + (err.isNotEmpty() ? err : juce::String (code)), false); return false; }
         return true;
 #else
@@ -432,6 +539,10 @@ private:
     {
         needsPermission = linkToSettings;
         artist.setText ({}, juce::dontSendNotification);
+        loadArt ({});
+        if (! dragging) seek.setValue (0.0, juce::dontSendNotification);
+        tPos.setText ("0:00", juce::dontSendNotification);
+        tDur.setText ("0:00", juce::dontSendNotification);
         track.setColour (juce::Label::textColourId, linkToSettings ? col::accent : col::muted);
         if (track.getText() != t) track.setText (t, juce::dontSendNotification);
     }
@@ -459,6 +570,7 @@ private:
     void timerCallback() override
     {
         if (hold > 0) { --hold; return; }
+        if (! isShowing()) return;
         poll();
     }
 
@@ -466,18 +578,26 @@ private:
     {
 #if JUCE_MAC
         juce::String s;
-        if (! spotifyCall ("tell application \"Spotify\" to set {p, d, n, a, u} to {player position, duration of current track, name of current track, artist of current track, artwork url of current track}\n"
-                           "return ((p div 1) as string) & \"|\" & ((d div 1000) as string) & \"|\" & n & \"|\" & a & \"|\" & u", s))
+        // fields are split by an invisible character, because titles may contain anything; adverts have no cover
+        if (! spotifyCall ("set u to \"\"\n"
+                           "tell application \"Spotify\"\n"
+                           "set {p, d, n, a} to {player position, duration of current track, name of current track, artist of current track}\n"
+                           "try\nset u to artwork url of current track\nend try\n"
+                           "end tell\n"
+                           "if u is missing value then set u to \"\"\n"
+                           "set x to character id 31\n"
+                           "return ((p div 1) as string) & x & ((d div 1000) as string) & x & n & x & a & x & u", s))
             return;
         applyPoll (s);
 #endif
     }
 
 public:
-    // "pos|dur|name|artist", shown as "Artist: Title" (seconds); public for the offline test
+    // position, length (seconds), title, artist, cover address, split by fieldSep; public for the offline test
+    static constexpr const char* fieldSep = "\x1f";
     void applyPoll (const juce::String& s)
     {
-        juce::StringArray p; p.addTokens (s, "|", {});
+        juce::StringArray p; p.addTokens (s, fieldSep, {});
         if (p.size() < 4) { showState ("Spotify: brak utworu", false); return; }
         const int pos = p[0].getIntValue();
         const int dur = p[1].getIntValue();
