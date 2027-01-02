@@ -73,6 +73,41 @@ const std::vector<Zone>& zones()
     return z;
 }
 
+// ---------------- Progress ----------------
+void Progress::answer (bool correct)
+{
+    if (days.empty() || days.back().date != today()) days.push_back ({ today(), 0, 0 });
+    while (days.size() > 60) days.erase (days.begin());
+    days.back().asked++;
+    if (correct) { days.back().right++; ++streak; best = juce::jmax (best, streak); }
+    else streak = 0;
+}
+
+juce::String Progress::toText() const
+{
+    juce::Array<juce::var> d, f;
+    for (auto& x : days) d.add (juce::var (juce::Array<juce::var> { x.date, x.right, x.asked }));
+    for (auto& [k, v] : perFreq) f.add (juce::var (juce::Array<juce::var> { k, v.first, v.second }));
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("days", d); o->setProperty ("bands", f);
+    o->setProperty ("streak", streak); o->setProperty ("best", best); o->setProperty ("skipped", skipped);
+    return juce::JSON::toString (juce::var (o), true);
+}
+
+void Progress::fromText (const juce::String& t)
+{
+    *this = {};
+    const auto v = juce::JSON::parse (t);
+    auto num = [] (const juce::var& x) { return juce::jlimit (0, 1000000, (int) x); };
+    if (auto* d = v["days"].getArray())
+        for (auto& x : *d)
+            if (x.size() == 3 && num (x[1]) <= num (x[2])) days.push_back ({ x[0].toString(), num (x[1]), num (x[2]) });
+    if (auto* f = v["bands"].getArray())
+        for (auto& x : *f)
+            if (x.size() == 3 && num (x[2]) <= num (x[1])) perFreq[num (x[0])] = { num (x[1]), num (x[2]) };
+    streak = num (v["streak"]); best = juce::jmax (streak, num (v["best"])); skipped = num (v["skipped"]);
+}
+
 const Zone* zoneFor (float f)
 {
     for (auto& z : zones()) if (f >= z.lo && f < z.hi) return &z;
@@ -305,7 +340,7 @@ void InfoBar::paint (juce::Graphics& g)
     };
     const bool roomy = getWidth() > 660;
     item (T ("Ćwiczenie"), exercise, roomy ? exerciseSub : juce::String(), col::text, false);
-    item (T ("Wynik"), total, {}, col::answer, false);
+    item (label, total, {}, col::answer, false);
     item (T ("Seria"), streak, {}, col::text, true);
 }
 
@@ -475,8 +510,8 @@ void BandBoard::fitRange()
     double peak = 0;
     for (auto& mv : { task, answerMoves() })
     {
-        Cascade cs; cs.set (48000.0, mv);
-        for (double f = 20.0; f <= 20000.0; f *= 1.03) peak = juce::jmax (peak, std::abs (cs.magnitudeDb (48000.0, f)));
+        Cascade cs; cs.set (fs, mv);
+        for (double f = 20.0; f <= juce::jmin (20000.0, fs * 0.49); f *= 1.03) peak = juce::jmax (peak, std::abs (cs.magnitudeDb (fs, f)));
     }
     range = peak <= 12.5 ? 13.0f : peak <= 18.5 ? 19.0f : peak <= 24.5 ? 25.0f : 37.0f;
 }
@@ -499,6 +534,49 @@ void BandBoard::mouseMove (const juce::MouseEvent& e)
     setMouseCursor (h >= 0 && ! locked && dbArea().expanded (0, 8).contains (e.position) ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
 }
 
+// A marked band keeps its filter while it is moved; only a new mark takes the chosen tool.
+int BandBoard::typeFor (int idx) const
+{
+    if (sel[(size_t) idx] != 0) return selType[(size_t) idx];
+    if (dragIdx == idx && startSel != 0) return startType;
+    if (autoType) return freqs[(size_t) idx] < 1000.0f ? LowShelf : HighShelf;
+    return tool;
+}
+
+void BandBoard::showCursor()
+{
+    hover = cursor; hoverDir = 0;
+    hoverZone = zoneFor (freqs[(size_t) cursor]);
+    mouse = { xFor (freqs[(size_t) cursor]), yFor (sel[(size_t) cursor] * gainDb) };
+    if (onHover) onHover (freqs[(size_t) cursor], hoverZone);
+    repaint();
+}
+
+void BandBoard::moveCursor (int step)
+{
+    const int n = (int) freqs.size();
+    if (n == 0 || dragIdx >= 0) return;
+    const int from = hover >= 0 ? hover : cursor;
+    cursor = juce::isPositiveAndBelow (from, n) ? juce::jlimit (0, n - 1, from + step) : step > 0 ? 0 : n - 1;
+    showCursor();
+}
+
+bool BandBoard::nudge (int dir)
+{
+    if (locked || dragIdx >= 0) return false;
+    if (hover >= 0) cursor = hover;
+    if (! juce::isPositiveAndBelow (cursor, (int) freqs.size())) { moveCursor (1); return true; }
+    setSel (cursor, juce::jlimit (-1, 1, sel[(size_t) cursor] + dir));
+    showCursor();
+    return true;
+}
+
+void BandBoard::removeAtCursor()
+{
+    if (hover >= 0) cursor = hover;
+    if (juce::isPositiveAndBelow (cursor, (int) freqs.size()) && ! locked) { setSel (cursor, 0); showCursor(); }
+}
+
 void BandBoard::setSel (int idx, int dir)
 {
     if (locked || idx < 0 || idx >= (int) sel.size()) return;
@@ -509,9 +587,9 @@ void BandBoard::setSel (int idx, int dir)
         if (maxSel == 1) std::fill (sel.begin(), sel.end(), 0);
         else { if (onTooMany) onTooMany(); return; }
     }
-    if (sel[(size_t) idx] == dir && (dir == 0 || selType[(size_t) idx] == tool)) return;
+    if (sel[(size_t) idx] == dir) return;
+    selType[(size_t) idx] = typeFor (idx);
     sel[(size_t) idx] = dir;
-    selType[(size_t) idx] = tool;
     repaint();
     if (onChange) onChange();
 }
@@ -522,7 +600,7 @@ void BandBoard::toggle (int idx, int dir)
     if (idx < 0 || idx >= (int) sel.size()) return;
     if (dirMode == 1) dir = 1;
     if (dirMode == 2) dir = -1;
-    setSel (idx, sel[(size_t) idx] == dir && selType[(size_t) idx] == tool ? 0 : dir);
+    setSel (idx, sel[(size_t) idx] == dir ? 0 : dir);
 }
 
 void BandBoard::mouseDown (const juce::MouseEvent& e)
@@ -549,7 +627,7 @@ void BandBoard::mouseDrag (const juce::MouseEvent& e)
 void BandBoard::mouseUp (const juce::MouseEvent& e)
 {
     // a plain click on an existing dot at the same side takes it away
-    if (dragIdx >= 0 && e.getDistanceFromDragStart() < 4 && startSel != 0 && dirFor (e.position.y) == startSel && startType == tool)
+    if (dragIdx >= 0 && e.getDistanceFromDragStart() < 4 && startSel != 0 && dirFor (e.position.y) == startSel)
         setSel (dragIdx, 0);
     dragIdx = -1;
 }
@@ -726,12 +804,12 @@ void BandBoard::paint (juce::Graphics& g)
     auto curve = [&] (const std::vector<EqMove>& mv, juce::Colour c, float core, float strength)
     {
         if (mv.empty()) return;
-        Cascade cs; cs.set (48000.0, mv);
+        Cascade cs; cs.set (fs, mv);
         juce::Path p;
         for (float x = a.getX(); x <= a.getRight(); x += 2.0f)
         {
             const double f = 20.0 * std::pow (1000.0, (x - a.getX()) / (double) a.getWidth());
-            const float y = yFor (cs.magnitudeDb (48000.0, f));
+            const float y = yFor (cs.magnitudeDb (fs, juce::jmin (f, fs * 0.49)));
             if (x == a.getX()) p.startNewSubPath (x, y); else p.lineTo (x, y);
         }
         juce::Path fill (p);
@@ -764,7 +842,7 @@ void BandBoard::paint (juce::Graphics& g)
     {
         g.setColour (col::task);
         g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        g.drawText (T ("Bez zmiany"), a.withHeight (a.getHeight() * 0.4f), juce::Justification::centred);
+        g.drawText (T ("Bez zmiany"), dbArea().withHeight (dbArea().getHeight() * 0.4f), juce::Justification::centred);
     }
 
     // dashed lines: task dot -> the answer dot it was paired with
@@ -1154,8 +1232,8 @@ MainComponent::MainComponent (bool openAudio)
     outGain.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
     outGain.setTextValueSuffix (" dB");
     outGain.setColour (juce::Slider::textBoxTextColourId, col::text);
-    outGain.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentWhite);
-    outGain.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentWhite);
+    outGain.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    outGain.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     outGain.setColour (juce::Slider::textBoxHighlightColourId, col::answer.withAlpha (0.3f));
     outGain.setWantsKeyboardFocus (false);
     outGain.setDoubleClickReturnValue (true, -6.0);
@@ -1219,7 +1297,7 @@ MainComponent::MainComponent (bool openAudio)
     classBox.onChange = [this]
     {
         const int id = classBox.getSelectedId();
-        if (id > 0) { tstore.current = id - 1; tstore.save(); refreshTeacher(); }
+        if (id > 0) switchClass (id - 1);
     };
     yearBox.setWantsKeyboardFocus (false);
     yearBox.setTooltip (T ("Rok szkolny"));
@@ -1227,9 +1305,7 @@ MainComponent::MainComponent (bool openAudio)
     {
         const auto y = yearBox.getText();
         for (int i = 0; i < (int) tstore.classes.size(); ++i)
-            if (tstore.classes[(size_t) i].year == y) { tstore.current = i; break; }
-        tstore.save();
-        refreshTeacher();
+            if (tstore.classes[(size_t) i].year == y) { switchClass (i); break; }
     };
     for (auto* b : { &addClassBtn, &addStudentBtn, &newRoundBtn, &csvBtn, &undoBtn })
     {
@@ -1253,7 +1329,7 @@ MainComponent::MainComponent (bool openAudio)
     {
         auto f = tstore.exportCsv();
         note (f.existsAsFile() ? T ("Zapisane na Biurku: ") + f.getFileName()
-              : tstore.cls() == nullptr ? T ("Najpierw wybierz klasę.") : T ("Nie udało się zapisać na Biurku. Sprawdź zgodę na Biurko w Ustawieniach macOS."), ! f.existsAsFile());
+              : tstore.cls() == nullptr ? T ("Najpierw wybierz klasę.") : T ("Nie udało się zapisać na Biurku. Sprawdź zgodę na Biurko w Ustawieniach macOS."), ! f.existsAsFile(), true);
     };
     viewGrid.setOptions ({ { T ("Ta tura"), 1 }, { T ("Zestawienie"), 2 } });
     viewGrid.fontSize = 14.0f;
@@ -1297,19 +1373,19 @@ MainComponent::MainComponent (bool openAudio)
     qGrid.setOptions ({ { "0,5", 5 }, { "0,8", 8 }, { "1,2", 12 }, { "3", 30 }, { "10", 100 }, { T ("25"), 250 } });
     for (auto* gr : { &bandsGrid, &corrGrid, &typeGrid, &gainGrid, &dirGrid, &qGrid }) gr->fontSize = 15.0f;
     for (auto* gr : { &bandsGrid, &corrGrid, &typeGrid, &gainGrid, &dirGrid, &qGrid })
-        gr->onChange = [this] (int) { rebuildBands(); saveSettings(); newQuestion(); };
+        gr->onChange = [this, gr] (int) { if (gr == &bandsGrid || gr == &corrGrid) levelUpPending = false; rebuildBands(); saveSettings(); newQuestion(); };
     // ---- training
     actionBtn.getProperties().set ("solid", true);
     actionBtn.getProperties().set ("fontSize", 22.0f);
     actionBtn.getProperties().set ("radius", 14.0f);
     actionBtn.setColour (juce::TextButton::buttonColourId, col::accent);
     actionBtn.setWantsKeyboardFocus (false);
-    actionBtn.onClick = [this] { if (checked) advance(); else requestCheck (false); };
+    actionBtn.onClick = [this] { actionClick(); };
     skipBtn.setButtonText (T ("Pomiń pytanie  (N)"));
     skipBtn.getProperties().set ("fontSize", 13.0f);
     skipBtn.getProperties().set ("radius", 8.0f);
     skipBtn.setWantsKeyboardFocus (false);
-    skipBtn.onClick = [this] { ++skipped; advance(); };
+    skipBtn.onClick = [this] { ++counting().skipped; saveProgress(); advance(); };
     listenBox.onPick = [this] (Listen l) { setListen (l); };
     toolLbl.setText (T ("Typ filtra odpowiedzi"), juce::dontSendNotification);
     styleLabel (toolLbl, 11.5f, col::muted, true);
@@ -1352,6 +1428,8 @@ MainComponent::MainComponent (bool openAudio)
     teacherBtn.setToggleState (props->getBoolValue ("teacher", false), juce::dontSendNotification);
     sideHidden = props->getBoolValue ("sideHidden", false);
     outGain.setValue (props->getDoubleValue ("outGain", -6.0), juce::dontSendNotification);
+    progress.fromText (props->getValue ("progress"));
+    classProgress.fromText (props->getValue ("progressClass"));
     outChoice = props->getValue ("outDev", {});
     inChoice = props->getValue ("inDev", {});
     engine.source = sourceGrid.getSelected() - 1;
@@ -1370,12 +1448,11 @@ MainComponent::MainComponent (bool openAudio)
     setLevel (props->getIntValue ("level7", 1));
     if (savedBands > 0 && savedCorr > 0 && (savedBands != levelBands (level) || savedCorr != levelCorr (level)))
     {
-        // a custom exercise comes back as it was
-        bandsGrid.setSelected (savedBands);
-        corrGrid.setSelected (savedCorr);
-        rebuildBands();
-        newQuestion();
+        setExercise (savedBands, savedCorr);   // a custom exercise comes back as it was
     }
+    ready = true;
+    lessonOn = teacherOn();
+    if (teacherOn() && tstore.cls() != nullptr) switchClass (tstore.current);
     setSize (teacherOn() ? 1620 : 1300, 860);
     refreshTeacher();
     setTeacherMode (teacherOn());
@@ -1386,6 +1463,9 @@ MainComponent::MainComponent (bool openAudio)
 MainComponent::~MainComponent()
 {
     stopTimer();
+    audioDlg.deleteAndZero();   // its device list still points at our deviceManager
+    dialog.reset();
+    spendLevelUp();   // the level promised to the class
     if (audioOpen)
     {
         deviceManager.removeChangeListener (this);
@@ -1401,14 +1481,23 @@ MainComponent::~MainComponent()
 // ---------------- audio devices ----------------
 #if JUCE_MAC
 bool aggregateContainsBlackHole (const juce::String& deviceName);   // AudioDevices.mm
+bool microphoneDenied();
+bool currentKeyIsRepeat();                                           // AppleScript.mm
 #else
+static bool currentKeyIsRepeat() { return false; }
+static bool microphoneDenied() { return false; }
 static bool aggregateContainsBlackHole (const juce::String&) { return false; }
 #endif
 bool (*MainComponent::containsBlackHole) (const juce::String&) = aggregateContainsBlackHole;
+bool (*MainComponent::keyIsRepeating)() = currentKeyIsRepeat;
 
 // Playing into BlackHole (also through a Multi-Output Device that contains it) would feed our output
 // straight back into our input.
-static bool isLoopOutput (const juce::String& name) { return name.containsIgnoreCase ("BlackHole") || MainComponent::containsBlackHole (name); }
+static bool isLoopOutput (const juce::String& name)
+{
+    for (auto* cable : { "BlackHole", "VB-Cable", "Soundflower", "Loopback Audio" }) if (name.containsIgnoreCase (cable)) return true;
+    return MainComponent::containsBlackHole (name);
+}
 
 // The app owns the device choice: input = BlackHole (or what was picked by hand in "Audio…"), never a
 // microphone by accident; output = the choice from the list or the macOS default. JUCE falls back to default
@@ -1466,16 +1555,33 @@ void MainComponent::applyDevices()
 
     const auto current = deviceManager.getAudioDeviceSetup();
     const bool open = deviceManager.getCurrentAudioDevice() != nullptr;
-    if (open && current.inputDeviceName == wantIn && current.outputDeviceName == wantOut)
+    const bool inputOk = open && current.inputDeviceName == wantIn && (wantIn.isEmpty() || ! current.inputChannels.isZero());
+    if (inputOk && current.outputDeviceName == wantOut && ! current.outputChannels.isZero())
     {
         engine.inputArmed = wantIn.isNotEmpty();
         audioErr = {};
         return;
     }
+    const auto pair = wantIn + "|" + wantOut;
+    auto looksUsable = [&]
+    {
+        const std::unique_ptr<juce::AudioIODevice> probe (type->createDevice (wantOut, wantIn));
+        return probe != nullptr && probe->getLastError().isEmpty() && ! probe->getAvailableSampleRates().isEmpty();
+    };
+    if (pair == failedPair && inputOk)
+    {
+        // the chosen output does not work, so the music goes through another one and must not stop.
+        // Every half a minute look (without opening anything) whether the chosen one is usable again.
+        engine.inputArmed = wantIn.isNotEmpty();
+        if (++retryPoll < 15) return;
+        retryPoll = 0;
+        const bool good = looksUsable(), before = probeWasGood;
+        probeWasGood = good;
+        if (! good || before) return;   // it looked just as good when it failed: trying again would only cut the music
+    }
     engine.inputArmed = false;
     if (wantOut.isEmpty()) { audioErr = T ("Nie widzę żadnego wyjścia audio."); return; }
-    const auto pair = wantIn + "|" + wantOut;
-    if (pair == failedPair && (open || ++retryPoll < 5)) return;   // do not hammer a pair that does not open
+    if (pair == failedPair && ! inputOk && (open || ++retryPoll < 5)) return;   // do not hammer a pair that does not open
     retryPoll = 0;
 
     auto tryOpen = [this] (const juce::String& in, const juce::String& out)
@@ -1492,6 +1598,7 @@ void MainComponent::applyDevices()
     if (err.isEmpty()) { engine.inputArmed = wantIn.isNotEmpty(); audioErr = failedPair = {}; return; }
 
     failedPair = pair;
+    probeWasGood = looksUsable();
     audioErr = T ("Nie mogę otworzyć „") + wantOut + T ("” razem z „") + wantIn + T ("”. Wybierz inne wyjście.");
     if (lastSys.isNotEmpty() && lastSys != wantOut && tryOpen (wantIn, lastSys).isEmpty())
     {
@@ -1503,6 +1610,16 @@ void MainComponent::applyDevices()
 void MainComponent::pollDevices()
 {
     if (audioDlg != nullptr) return;   // the user is choosing right now
+    // a device that stopped by itself (sleep, a re-plugged interface) keeps its name but plays nothing.
+    // Two polls in a row, because JUCE restarts devices on its own too.
+    auto* d = deviceManager.getCurrentAudioDevice();
+    if (d == nullptr || (d->isOpen() && d->isPlaying())) deadPolls = 0;
+    else if (++deadPolls >= 2)
+    {
+        deadPolls = 0;
+        deviceManager.closeAudioDevice();
+        failedPair = {};
+    }
     refreshOutputs (false);
     applyDevices();
 }
@@ -1536,6 +1653,7 @@ juce::String MainComponent::audioProblem()
     if (d->getCurrentSampleRate() < 44100.0) return T ("Wyjście pracuje w ") + juce::String (d->getCurrentSampleRate() / 1000.0, 0) + T (" kHz (tryb rozmowy Bluetooth), góra pasma nie istnieje. Wybierz inne wyjście.");
     if (engine.source.load() == (int) Source::Pink) { silentTicks = 0; return {}; }
     if (wantIn.isEmpty()) return T ("Nie widzę BlackHole, więc Spotify tu nie dociera. Zainstaluj BlackHole 2ch albo włącz szum różowy.");
+    if (microphoneDenied()) return T ("macOS nie wpuszcza dźwięku do aplikacji. Ustawienia macOS → Prywatność i ochrona → Mikrofon → włącz Kolektyw Ear Trainer.");
     silentTicks = engine.rawIn.load() < 1.0e-5f ? silentTicks + 1 : 0;
     return silentTicks > 16 ? T ("Cisza na wejściu „") + wantIn + T ("”. Puść muzykę i ustaw w macOS wyjście na BlackHole.") : juce::String();
 }
@@ -1543,6 +1661,13 @@ juce::String MainComponent::audioProblem()
 // ---------------- teacher mode ----------------
 void MainComponent::setTeacherMode (bool on)
 {
+    const bool starts = on && ! lessonOn && ready;
+    lessonOn = on;
+    if (! on && levelUpPending)
+    {
+        teacherBtn.setToggleState (true, juce::dontSendNotification);   // it belongs to the class, not to the practice after it
+        spendLevelUp();
+    }
     teacherBtn.setToggleState (on, juce::dontSendNotification);
     refreshTeacher();
     // make room for the panel: widen the window if the screen allows it
@@ -1556,9 +1681,10 @@ void MainComponent::setTeacherMode (bool on)
         if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (w->getScreenBounds()))
             w->setBounds (w->getBounds().constrainedWithin (d->userArea));   // the +1 buttons must stay on the screen
     }
-    if (on && ! sideHidden && getWidth() < 1500) sideHidden = true;   // both panels do not fit here; Tab brings the left one back
     resized();
     repaint();
+    if (starts && tstore.cls() != nullptr) switchClass (tstore.current);
+    updateUi();   // lessons have their own score
 }
 
 std::vector<juce::Component*> MainComponent::teacherComponents()
@@ -1566,16 +1692,72 @@ std::vector<juce::Component*> MainComponent::teacherComponents()
     return { &teacherTitle, &roundLbl, &yearBox, &classBox, &addClassBtn, &addStudentBtn, &newRoundBtn, &csvBtn, &undoBtn, &viewGrid, &teacherNote, &sview };
 }
 
-void MainComponent::note (const juce::String& text, bool important)
+bool MainComponent::storeClasses()
 {
-    const bool bad = ! tstore.lastSaveOk;
+    const bool before = tstore.lastSaveOk, ok = tstore.save();
+    if (ok != before || ! ok) note (T ("Klasy zapisane."));   // a failure replaces the text by itself
+    return ok;
+}
+
+bool MainComponent::saveBeforeQuit() { return tstore.lastSaveOk || tstore.classes.empty() || storeClasses(); }
+
+// each class goes on with its own exercise
+void MainComponent::switchClass (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) tstore.classes.size())) return;
+    if (index != tstore.current) spendLevelUp();
+    tstore.current = index;
+    const auto& c = tstore.classes[(size_t) index];
+    if (teacherOn() && c.bands > 0 && c.corr > 0 && (c.bands != bandCount() || c.corr != corrCount())) setExercise (c.bands, c.corr);
+    else rememberExercise();
+    storeClasses();
+    refreshTeacher();
+}
+
+void MainComponent::rememberExercise()
+{
+    auto* c = tstore.cls();
+    if (! ready || ! teacherOn() || c == nullptr || (c->bands == bandCount() && c->corr == corrCount())) return;
+    c->bands = bandCount(); c->corr = corrCount();
+    storeClasses();
+}
+
+void MainComponent::note (const juce::String& text, bool important, bool evenIfNotSaved)
+{
+    const bool bad = ! tstore.lastSaveOk && ! evenIfNotSaved;
     styleLabel (teacherNote, important || bad ? 15.0f : 13.0f, bad ? col::bad : important ? col::gold : col::muted, important || bad);
     teacherNote.setText (bad ? T ("Nie zapisano klas na dysku! Sprawdź wolne miejsce. Wyniki są tylko w pamięci, zapisz CSV.") : text, juce::dontSendNotification);
 }
 
+// The one way to show a dialog: the cursor starts in the text field, and the Enter that closes it
+// is not taken for an answer in the exercise.
+void MainComponent::openDialog (juce::Component* focus, std::function<void (int)> done)
+{
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([self = juce::Component::SafePointer<MainComponent> (this), this, done] (int r)
+    {
+        if (self == nullptr) return;
+        enterHeld = true;
+        done (r);
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe != nullptr) { safe->dialog.reset(); safe->namesBox.reset(); }
+        });
+    }), false);
+    if (focus == nullptr) return;
+    focus->grabKeyboardFocus();
+    juce::MessageManager::callAsync ([f = juce::Component::SafePointer<juce::Component> (focus)] { if (f != nullptr) f->grabKeyboardFocus(); });
+}
+
+MainComponent::Undo MainComponent::snapshot (const juce::String& what) const
+{
+    Undo u;
+    u.classes = tstore.classes; u.current = tstore.current; u.what = what; u.pending = levelUpPending;
+    return u;
+}
+
 void MainComponent::pushUndo (const juce::String& what)
 {
-    undo.push_back ({ tstore.classes, tstore.current, level, what });
+    undo.push_back (snapshot (what));
     while (undo.size() > 30) undo.pop_front();
     undoBtn.setEnabled (true);
 }
@@ -1584,11 +1766,23 @@ void MainComponent::undoTeacher()
 {
     if (undo.empty()) return;
     auto u = undo.back(); undo.pop_back();
+    // the exercise of a class is not part of what is undone, unless this very step raised it
+    for (auto& c : u.classes)
+        if (auto* present = tstore.find (c.year, c.name)) { c.bands = present->bands; c.corr = present->corr; }
     tstore.classes = u.classes;
     tstore.current = u.current;
-    tstore.save();
-    levelUpPending = false;
-    if (level != u.level) setLevel (u.level);
+    if (u.win) levelUpPending = levelUpPending && u.pending;   // undoing anything else leaves the promised level alone
+    if (auto* c = tstore.cls())
+    {
+        if (u.win && u.bands1 > 0 && c->bands == u.bands1 && c->corr == u.corr1) { c->bands = u.bands0; c->corr = u.corr0; }
+        if (teacherOn() && c->bands > 0 && (c->bands != bandCount() || c->corr != corrCount()))
+        {
+            const bool pending = levelUpPending;
+            setExercise (c->bands, c->corr);
+            levelUpPending = pending;
+        }
+    }
+    storeClasses();
     undoBtn.setEnabled (! undo.empty());
     refreshTeacher();
     note (T ("Cofnięte: ") + u.what);
@@ -1631,14 +1825,15 @@ void MainComponent::award (int i, int delta)
         const auto who = s.name;
         for (auto& x : c->students) x.round = 0;
         c->rounds++;
-        tstore.save();
-        // keep the checked answer on the screen; the level goes up with the next question
-        if (checked) levelUpPending = true; else stepLevel (1);
+        storeClasses();
+        // the question on the screen stays, also when the point came late; the level goes up with the next one
+        levelUpPending = true;
+        undo.back().win = true;
         refreshTeacher();
-        note (who + T (" dostaje (") + juce::String (grade) + T (")! Tura ") + juce::String (c->rounds) + (checked ? T (", następne pytanie poziom wyżej.") : T (", poziom ") + levelName (level) + "."), true);
+        note (who + T (" dostaje (") + juce::String (grade) + T (")! Tura ") + juce::String (c->rounds) + T (", następne pytanie poziom wyżej."), true);
         return;
     }
-    tstore.save();
+    storeClasses();
     refreshTeacher();
     note (delta > 0 ? s.name + T (": +1, w tej turze ") + juce::String (s.round) + "/" + juce::String (kRoundTarget)
                                    : s.name + T (": cofnięty punkt"));
@@ -1651,11 +1846,10 @@ void MainComponent::endRound()
     dialog = std::make_unique<juce::AlertWindow> (T ("Nowa tura"), T ("Zakończyć turę ") + juce::String (c->rounds) + T ("? Punkty tej tury się wyzerują i nikt nie dostanie oceny. Suma plusów zostaje."), juce::MessageBoxIconType::NoIcon);
     dialog->addButton (T ("Zakończ turę"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    openDialog (nullptr, [this] (int r)
     {
         if (r == 1) endRoundNow();
-        juce::MessageManager::callAsync ([this] { dialog.reset(); });
-    }), false);
+    });
 }
 
 void MainComponent::endRoundNow()
@@ -1665,7 +1859,7 @@ void MainComponent::endRoundNow()
     pushUndo (T ("nowa tura"));
     for (auto& s : c->students) s.round = 0;
     c->rounds++;
-    tstore.save();
+    storeClasses();
     refreshTeacher();
     note (T ("Tura ") + juce::String (c->rounds) + T (". Punkty od zera, zestawienie zostaje."));
 }
@@ -1689,7 +1883,7 @@ void MainComponent::classMenu()
             dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey), juce::KeyPress (juce::KeyPress::returnKey));   // Enter must never delete
             dialog->addButton (T ("Usuń"), 1);
             dialog->getButton (1)->setWantsKeyboardFocus (false);
-            dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int rr)
+            openDialog (nullptr, [this] (int rr)
             {
                 if (rr == 1 && tstore.cls() != nullptr)
                 {
@@ -1697,11 +1891,11 @@ void MainComponent::classMenu()
                     tstore.backup ("przed-usunieciem");
                     tstore.classes.erase (tstore.classes.begin() + tstore.current);
                     tstore.current = tstore.classes.empty() ? -1 : 0;
-                    tstore.save();
-                    refreshTeacher();
+                    levelUpPending = false;
+                    if (tstore.current >= 0) switchClass (0);
+                    else { storeClasses(); refreshTeacher(); }
                 }
-                juce::MessageManager::callAsync ([this] { dialog.reset(); });
-            }), false);
+            });
         }
     });
 }
@@ -1715,7 +1909,7 @@ void MainComponent::renameClassDialog()
     dialog->addTextEditor ("name", c->name, T ("Klasa"));
     dialog->addButton (T ("Zapisz"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    openDialog (dialog->getTextEditor ("name"), [this] (int r)
     {
         if (r == 1)
             if (auto* cc = tstore.cls())
@@ -1725,15 +1919,15 @@ void MainComponent::renameClassDialog()
                 if (other != nullptr && other != cc) note (T ("Taka klasa już jest: ") + other->label(), true);
                 else
                 {
+                    pushUndo (T ("zmiana nazwy klasy"));
                     if (y.isNotEmpty()) cc->year = y;
                     if (n.isNotEmpty()) cc->name = n;
-                    tstore.save();
+                    storeClasses();
                     refreshTeacher();
                     note (T ("Zapisane: ") + cc->label());
                 }
             }
-        juce::MessageManager::callAsync ([this] { dialog.reset(); });
-    }), false);
+    });
 }
 
 void MainComponent::importClasses()
@@ -1744,15 +1938,15 @@ void MainComponent::importClasses()
     {
         const auto f = fc.getResult();
         if (! f.existsAsFile()) return;
-        const auto before = tstore.classes;
-        const int cur = tstore.current;
+        const auto before = snapshot (T ("import klas"));
         const int n = tstore.importFrom (f);
         if (n < 0) { note (T ("To nie jest plik z klasami: ") + f.getFileName(), true); return; }
-        undo.push_back ({ before, cur, level, T ("import klas") });
+        undo.push_back (before);
         undoBtn.setEnabled (true);
-        tstore.save();
-        refreshTeacher();
-        note (T ("Nowych uczniów z pliku: ") + juce::String (n));
+        if (before.current < 0 && tstore.current >= 0) switchClass (tstore.current);
+        else { storeClasses(); refreshTeacher(); }
+        note (T ("Nowych uczniów z pliku: ") + juce::String (n)
+              + (tstore.alreadyThere > 0 ? T (". Już byli na liście: ") + juce::String (tstore.alreadyThere) + T (", ich punktów i ocen nie ruszałam.") : juce::String (".")));
     });
 }
 
@@ -1763,29 +1957,28 @@ void MainComponent::addClassDialog()
     dialog->addTextEditor ("name", {}, T ("Klasa"));
     dialog->addButton (T ("Dodaj"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+    openDialog (dialog->getTextEditor ("name"), [this] (int r)
     {
         if (r == 1)
         {
             SchoolClass c;
             c.year = dialog->getTextEditorContents ("year").trim();
             c.name = dialog->getTextEditorContents ("name").trim();
+            if (c.year.isEmpty()) c.year = TeacherStore::thisSchoolYear();
             if (auto* have = c.name.isNotEmpty() ? tstore.find (c.year, c.name) : nullptr)
             {
-                tstore.current = (int) (have - tstore.classes.data());
-                refreshTeacher();
+                switchClass ((int) (have - tstore.classes.data()));
                 note (T ("Ta klasa już jest, przełączyłam na nią."));
             }
             else if (c.name.isNotEmpty())
             {
+                pushUndo (T ("nowa klasa ") + c.name);
+                c.bands = levelBands (1); c.corr = levelCorr (1);   // a new class starts from the first level
                 tstore.classes.push_back (c);
-                tstore.current = (int) tstore.classes.size() - 1;
-                tstore.save();
-                refreshTeacher();
+                switchClass ((int) tstore.classes.size() - 1);
             }
         }
-        juce::MessageManager::callAsync ([this] { dialog.reset(); });
-    }), false);
+    });
 }
 
 void MainComponent::addStudentDialog (int renameIdx)
@@ -1794,22 +1987,41 @@ void MainComponent::addStudentDialog (int renameIdx)
     if (c == nullptr) { addClassDialog(); return; }
     const bool rename = juce::isPositiveAndBelow (renameIdx, (int) c->students.size());
     dialog = std::make_unique<juce::AlertWindow> (rename ? T ("Zmień imię") : T ("Nowy uczeń"),
-                                                  rename ? juce::String() : T ("Imię i nazwisko. Kilku naraz: oddziel przecinkami."), juce::MessageBoxIconType::NoIcon);
-    dialog->addTextEditor ("name", rename ? c->students[(size_t) renameIdx].name : juce::String(), T ("Uczeń"));
+                                                  rename ? juce::String() : T ("Imię i nazwisko. Kilku naraz: po przecinku albo wklej kolumnę z arkusza."), juce::MessageBoxIconType::NoIcon);
+    // a list pasted from a spreadsheet or the school register: every line is one pupil
+    struct NamesBox : juce::TextEditor
+    {
+        void insertTextAtCaret (const juce::String& t) override
+        {
+            juce::StringArray lines; lines.addLines (t.trimEnd());
+            for (auto& l : lines) l = l.replaceCharacter ('\t', ' ').trim();
+            lines.removeEmptyStrings();
+            TextEditor::insertTextAtCaret (lines.size() > 1 ? lines.joinIntoString (", ") : t);
+        }
+    };
+    namesBox = std::make_unique<NamesBox>();
+    namesBox->setSize (360, 30);
+    namesBox->setFont (juce::FontOptions (16.0f));
+    namesBox->setEscapeAndReturnKeysConsumed (false);
+    namesBox->setSelectAllWhenFocused (rename);
+    if (rename) namesBox->setText (c->students[(size_t) renameIdx].name, false);
+    dialog->addCustomComponent (namesBox.get());
     dialog->addButton (rename ? T ("Zapisz") : T ("Dodaj"), 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, renameIdx, rename] (int r)
+    openDialog (namesBox.get(), [this, renameIdx, rename] (int r)
     {
         auto* cc = tstore.cls();
         if (r == 1 && cc != nullptr)
         {
-            const auto txt = dialog->getTextEditorContents ("name").trim();
+            const auto txt = namesBox->getText().trim();
+            const auto before = snapshot (rename ? T ("zmiana imienia") : T ("nowi uczniowie"));
+            bool changed = false;
             juce::String twice;
             if (rename)
             {
                 auto& me = cc->students[(size_t) renameIdx];
                 if (txt.isNotEmpty() && ! sameName (me.name, txt) && TeacherStore::hasStudent (*cc, txt)) twice = txt;
-                else if (txt.isNotEmpty()) me.name = txt;
+                else if (txt.isNotEmpty() && me.name != txt) { me.name = txt; changed = true; }
             }
             else
             {
@@ -1818,15 +2030,19 @@ void MainComponent::addStudentDialog (int renameIdx)
                 {
                     if (n.trim().isEmpty()) continue;
                     if (TeacherStore::hasStudent (*cc, n)) { twice = n.trim(); continue; }
-                    Student s; s.name = n.trim(); cc->students.push_back (s);
+                    Student s; s.name = n.trim(); cc->students.push_back (s); changed = true;
                 }
             }
-            tstore.save();
+            if (changed)
+            {
+                undo.push_back (before);
+                undoBtn.setEnabled (true);
+                storeClasses();
+            }
             refreshTeacher();
             if (twice.isNotEmpty()) note (T ("Taki uczeń już jest: ") + twice + T (". Dopisz coś do imienia, żeby ich odróżnić."), true);
         }
-        juce::MessageManager::callAsync ([this] { dialog.reset(); });
-    }), false);
+    });
 }
 
 void MainComponent::studentMenu (int i)
@@ -1845,18 +2061,17 @@ void MainComponent::studentMenu (int i)
             dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey), juce::KeyPress (juce::KeyPress::returnKey));   // Enter must never delete
             dialog->addButton (T ("Usuń"), 1);
             dialog->getButton (1)->setWantsKeyboardFocus (false);
-            dialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, i] (int rr)
+            openDialog (nullptr, [this, i] (int rr)
             {
                 auto* cc = tstore.cls();
                 if (rr == 1 && cc != nullptr && juce::isPositiveAndBelow (i, (int) cc->students.size()))
                 {
                     pushUndo (T ("usunięcie: ") + cc->students[(size_t) i].name);
                     cc->students.erase (cc->students.begin() + i);
-                    tstore.save();
+                    storeClasses();
                     refreshTeacher();
                 }
-                juce::MessageManager::callAsync ([this] { dialog.reset(); });
-            }), false);
+            });
         }
     });
 }
@@ -1907,6 +2122,7 @@ void MainComponent::timerCallback()
     // a held key must not run through questions
     if (enterHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::returnKey)) enterHeld = false;
     if (nHeld && ! juce::KeyPress::isKeyCurrentlyDown ('N') && ! juce::KeyPress::isKeyCurrentlyDown ('n')) nHeld = false;
+    if (spaceHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey)) spaceHeld = false;
 
     if (++problemPoll >= 15)
     {
@@ -1925,9 +2141,20 @@ float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected(
 
 void MainComponent::setLevel (int l)
 {
+    levelUpPending = false;   // the level is set right here
     level = juce::jlimit (1, kLevels, l);
     bandsGrid.setSelected (levelBands (level));
     corrGrid.setSelected (levelCorr (level));
+    rebuildBands();
+    saveSettings();
+    newQuestion();
+}
+
+void MainComponent::setExercise (int bands, int corr)
+{
+    levelUpPending = false;
+    bandsGrid.setSelected (bands);
+    corrGrid.setSelected (corr);
     rebuildBands();
     saveSettings();
     newQuestion();
@@ -1973,6 +2200,7 @@ void MainComponent::rebuildBands()
     const int dm = dirGrid.getSelected();
     info.exerciseSub = pasma + ", " + juce::String (c) + pk + ", " + (dm == 1 ? T ("+") : dm == 2 ? T ("−") : T ("±")) + juce::String ((int) currentGain()) + " dB";
     info.repaint();
+    rememberExercise();
 }
 
 void MainComponent::newQuestion()
@@ -1989,7 +2217,10 @@ void MainComponent::newQuestion()
     engine.setTask (taskMoves);
     engine.setAnswer ({});
     checked = false;
+    questionAt = juce::Time::getMillisecondCounter();
     status.checked = false;
+    board.fs = engine.sampleRate();
+    board.autoType = shelvesOnly();
     board.clear();
     board.dirMode = dirMode;
     board.maxSel = k;
@@ -1998,8 +2229,9 @@ void MainComponent::newQuestion()
     toolGrid.setOptions ({ { "Bell", 1 + Bell }, { "Low shelf", 1 + LowShelf }, { "High shelf", 1 + HighShelf } });
     if (tm == 1) setTool (Bell);
     else setTool (board.tool);
-    toolGrid.setVisible (tm >= 2);
-    toolLbl.setVisible (tm >= 2);
+    const bool pick = tm >= 2 && ! shelvesOnly();   // with shelves only, the band decides which shelf it is
+    toolGrid.setVisible (pick);
+    toolLbl.setVisible (pick);
     confirmIncomplete = false;
     zoneCard.show (-1.0f, nullptr);
     resized();
@@ -2037,7 +2269,6 @@ void MainComponent::checkAnswer()
     scoreMulti (taskMoves, ans, &per, &pair);
     checked = true;
     board.locked = true;
-    ++answeredCount;
     checkedAt = juce::Time::getMillisecondCounter();
     int hits = 0;
     const EqMove* toLearn = taskMoves.empty() ? nullptr : &taskMoves.front();   // what the card explains: the first band that was missed
@@ -2052,19 +2283,19 @@ void MainComponent::checkAnswer()
                 board.pts[i] = per[m];
                 board.pairCol[i] = pair[m] >= 0 ? ansCol[(size_t) pair[m]] : -1;
             }
-        auto& pf = perFreq[(int) std::round (taskMoves[m].freq * 10)];
+        auto& pf = counting().perFreq[(int) std::round (taskMoves[m].freq * 10)];
         pf.first++;
         if (per[m] == 100) { pf.second++; ++hits; }
         else if (! anyMissed) { anyMissed = true; toLearn = &taskMoves[m]; }
     }
     // one point for a fully correct answer, zero otherwise
     const bool correct = hits == (int) taskMoves.size() && ans.size() == taskMoves.size();
-    ptsSum += correct ? 1 : 0;
-    if (correct) { ++streak; bestStreak = juce::jmax (bestStreak, streak); }
-    else streak = 0;
+    counting().answer (correct);
+    saveProgress();
     board.verdict = correct ? 1 : 0;
     board.task = taskMoves;
     board.showTask = true;
+    board.fs = engine.sampleRate();
     board.noChange = taskMoves.empty();
     board.fitRange();
     board.repaint();
@@ -2084,6 +2315,10 @@ void MainComponent::checkAnswer()
     status.correct = correct;
     status.was = describe (taskMoves);
     status.mine = describe (ans);
+    if (! correct && taskMoves.size() == 1)   // nearly right deserves a word about what was wrong
+        for (auto& a : ans)
+            if (a.freq == taskMoves[0].freq)
+                status.mine << ((a.gainDb > 0) != (taskMoves[0].gainDb > 0) ? T ("   (dobre pasmo, zły kierunek)") : T ("   (dobre pasmo i kierunek, zły typ filtra)"));
     if (! correct && taskMoves.size() > 1) status.mine << T ("   (trafione ") << hits << " z " << (int) taskMoves.size() << ")";
     updateUi();
 }
@@ -2115,11 +2350,35 @@ void MainComponent::requestCheck (bool fromKey)
     checkAnswer();
 }
 
+void MainComponent::actionClick()
+{
+    if (checked) { advance(); return; }
+    // the second half of a double click on "Następne" must not answer a question nobody has heard yet
+    if (board.selectedCount() == 0 && juce::Time::getMillisecondCounter() - questionAt < 600) return;
+    requestCheck (false);
+}
+
+void MainComponent::saveProgress()
+{
+    props->setValue ("progress", progress.toText());
+    props->setValue ("progressClass", classProgress.toText());
+}
+
 void MainComponent::advance()
 {
     if (checked && juce::Time::getMillisecondCounter() - checkedAt < 400) return;   // a double Enter must not wipe the result
-    if (levelUpPending) { levelUpPending = false; stepLevel (1); }
-    else newQuestion();
+    if (levelUpPending) spendLevelUp(); else newQuestion();
+}
+
+// the level promised to the class that has just won a round
+void MainComponent::spendLevelUp()
+{
+    if (! levelUpPending) return;
+    const int b = bandCount(), c = corrCount();
+    levelUpPending = false;
+    stepLevel (1);
+    for (auto u = undo.rbegin(); u != undo.rend(); ++u)
+        if (u->win && u->bands1 == 0) { u->bands0 = b; u->corr0 = c; u->bands1 = bandCount(); u->corr1 = corrCount(); break; }
 }
 
 void MainComponent::updateStatus()
@@ -2129,7 +2388,7 @@ void MainComponent::updateStatus()
                 + (k > 1 || have > 0 ? T ("  ·  masz ") + juce::String (have) + " z " + juce::String (k) : juce::String())
                 + (noChangeBtn.getToggleState() && have == 0 ? T ("  ·  może też nie być żadnej zmiany") : juce::String());
     status.small = checked ? T ("Najedź na dowolne pasmo, żeby o nim poczytać. M: moja odpowiedź, Spacja: czysty / EQ, Enter: następne.")
-                           : T ("Ciągnij kropkę w górę albo w dół, klik ją zdejmuje. Spacja: czysty / EQ, Enter: sprawdź, N: pomiń") + (typeMode() >= 2 ? T (", B / L / H: typ filtra.") : T ("."));
+                           : T ("Ciągnij kropkę w górę albo w dół, klik ją zdejmuje. Strzałki ← →: pasmo, ↑ ↓: w górę, w dół. Spacja: czysty / EQ, Enter: sprawdź, N: pomiń") + (toolGrid.isVisible() ? T (", B / L / H: typ filtra.") : T ("."));
     status.warn = false;
     status.repaint();
 }
@@ -2146,40 +2405,59 @@ void MainComponent::updateUi()
     listenBox.answerEnabled = checked;
     listenBox.repaint();
     updateStatus();
-    info.total = answeredCount > 0 ? juce::String (ptsSum) + " / " + juce::String (answeredCount) + "  (" + juce::String (juce::roundToInt (100.0 * ptsSum / answeredCount)) + "%)" : T ("–");
-    info.streak = juce::String (streak);
+    const auto day = results().now();
+    info.label = teacherOn() ? T ("Lekcja") : T ("Dziś");
+    info.total = day.asked > 0 ? juce::String (day.right) + " / " + juce::String (day.asked) + "  (" + juce::String (juce::roundToInt (100.0 * day.right / day.asked)) + "%)" : T ("–");
+    info.streak = juce::String (results().streak);
     info.repaint();
 }
 
-// session statistics, opened by a click on the score
+// statistics kept between launches, opened by a click on the score
 void MainComponent::statsMenu()
 {
     std::vector<std::pair<float, juce::String>> weak;
-    for (auto& [f, v] : perFreq)
+    const auto& p = results();
+    for (auto& [f, v] : p.perFreq)
         if (v.first >= 2 && v.second < v.first)
             weak.push_back ({ (float) v.second / v.first, hzName (f / 10.0f) + T (":  trafione ") + juce::String (v.second) + " z " + juce::String (v.first) });
     std::sort (weak.begin(), weak.end(), [] (auto& a, auto& b) { return a.first < b.first; });
     juce::PopupMenu m;
-    m.addSectionHeader (T ("Od uruchomienia"));
-    m.addItem (10, T ("Najdłuższa seria:  ") + juce::String (bestStreak));
-    m.addItem (11, T ("Pominięte pytania:  ") + juce::String (skipped));
+    m.addSectionHeader (teacherOn() ? T ("Lekcje, ostatnie dni") : T ("Ostatnie dni"));
+    if (p.days.empty()) m.addItem (12, T ("Jeszcze nic, graj"), false);
+    for (int i = 0; i < 7 && i < (int) p.days.size(); ++i)
+    {
+        const auto& d = p.days[p.days.size() - 1 - (size_t) i];
+        m.addItem (30 + i, (d.date == Progress::today() ? T ("dziś") : d.date.substring (8) + "." + d.date.substring (5, 7)) + ":  " + juce::String (d.right) + " z " + juce::String (d.asked)
+                           + "  (" + juce::String (juce::roundToInt (100.0 * d.right / juce::jmax (1, d.asked))) + "%)");
+    }
+    m.addItem (10, T ("Najdłuższa seria:  ") + juce::String (p.best));
+    m.addItem (11, T ("Pominięte pytania:  ") + juce::String (p.skipped));
     m.addSectionHeader (T ("Najsłabsze pasma"));
     if (weak.empty()) m.addItem (12, T ("Za mało odpowiedzi, graj dalej"), false);
     for (size_t i = 0; i < juce::jmin<size_t> (6, weak.size()); ++i) m.addItem (20 + (int) i, weak[i].second);
     m.addSeparator();
-    m.addItem (1, T ("Wyzeruj wynik"));
+    m.addItem (1, T ("Wyzeruj całą historię…"));
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&info), [this] (int r)
     {
         if (r != 1) return;
-        ptsSum = streak = bestStreak = answeredCount = skipped = 0;
-        perFreq.clear();
-        updateUi();
+        dialog = std::make_unique<juce::AlertWindow> (T ("Wyzerować historię?"), teacherOn() ? T ("Znikną wyniki lekcji i statystyki pasm. Punkty i oceny uczniów zostają.") : T ("Znikną wszystkie dni, seria i statystyki pasm. Tego nie da się cofnąć."), juce::MessageBoxIconType::WarningIcon);
+        dialog->addButton (T ("Anuluj"), 0, juce::KeyPress (juce::KeyPress::escapeKey), juce::KeyPress (juce::KeyPress::returnKey));
+        dialog->addButton (T ("Wyzeruj"), 1);
+        dialog->getButton (1)->setWantsKeyboardFocus (false);
+        openDialog (nullptr, [this] (int rr)
+        {
+            if (rr != 1) return;
+            counting() = {};
+            saveProgress();
+            updateUi();
+        });
     });
 }
 
 bool MainComponent::keyStateChanged (bool)
 {
     if (! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::returnKey)) enterHeld = false;
+    if (! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey)) spaceHeld = false;
     return false;
 }
 
@@ -2188,10 +2466,22 @@ bool MainComponent::keyPressed (const juce::KeyPress& kp)
     const int c = kp.getKeyCode();
     const auto mods = kp.getModifiers();
     const auto ch = juce::CharacterFunctions::toLowerCase (kp.getTextCharacter());
-    if (mods.isCommandDown() && (c == 'z' || c == 'Z')) { if (teacherOn()) undoTeacher(); return true; }
+    if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr) return false;   // typing, not playing
+    if (mods.isCommandDown() && ! mods.isShiftDown() && (c == 'z' || c == 'Z'))
+    {
+        if (teacherVisible() && ! keyIsRepeating()) undoTeacher();   // one press = one step back, also when held
+        return true;
+    }
     if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
     if (c == juce::KeyPress::tabKey) { setSideHidden (! sideHidden); return true; }
-    if (c == juce::KeyPress::spaceKey) { setListen (listenState == Listen::Clean ? Listen::Task : Listen::Clean); return true; }
+    if (c == juce::KeyPress::spaceKey)
+    {
+        if (! spaceHeld) { spaceHeld = true; setListen (listenState == Listen::Clean ? Listen::Task : Listen::Clean); }
+        return true;
+    }
+    if (c == juce::KeyPress::leftKey || c == juce::KeyPress::rightKey) { board.moveCursor (c == juce::KeyPress::leftKey ? -1 : 1); return true; }
+    if (c == juce::KeyPress::upKey || c == juce::KeyPress::downKey) { board.nudge (c == juce::KeyPress::upKey ? 1 : -1); return true; }
+    if (c == juce::KeyPress::deleteKey || c == juce::KeyPress::backspaceKey) { board.removeAtCursor(); return true; }
     if (c == juce::KeyPress::returnKey)
     {
         if (! enterHeld) { enterHeld = true; if (checked) advance(); else requestCheck (true); }
@@ -2199,13 +2489,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& kp)
     }
     if (ch == 'n')   // only skips; after the check it would wipe the answer, and it sits right next to M
     {
-        if (! nHeld && ! checked) { nHeld = true; ++skipped; advance(); }
+        if (! nHeld && ! checked) { nHeld = true; ++counting().skipped; saveProgress(); advance(); }
         return true;
     }
     if (ch == 'm') { setListen (Listen::Answer); return true; }
     if (ch == 'c') { setListen (Listen::Clean); return true; }
     if (ch == 'e') { setListen (Listen::Task); return true; }
-    if (typeMode() >= 2)
+    if (toolGrid.isVisible())
     {
         if (ch == 'b') { setTool (Bell); return true; }
         if (ch == 'l') { setTool (LowShelf); return true; }
@@ -2288,7 +2578,8 @@ void MainComponent::paint (juce::Graphics& g)
 void MainComponent::setSideHidden (bool h)
 {
     sideHidden = h;
-    if (props != nullptr) props->setValue ("sideHidden", h);
+    autoHid = h && teacherOn() && getWidth() < 1500;   // a choice made for lack of room is not a preference
+    if (props != nullptr && ! (teacherOn() && getWidth() < 1500)) props->setValue ("sideHidden", h);
     resized();
     repaint();
 }
@@ -2302,6 +2593,13 @@ std::vector<juce::Component*> MainComponent::sideComponents()
 
 void MainComponent::resized()
 {
+    // Both panels do not fit below 1500 px. Then the pupils stay and the settings fold away by themselves
+    // (Tab opens them for a moment), and they come back when there is room again.
+    const bool narrow = teacherOn() && getWidth() < 1500;
+    if (narrow && ! wasNarrow && ! sideHidden) sideHidden = autoHid = true;
+    if (! narrow && wasNarrow && autoHid) sideHidden = autoHid = false;
+    wasNarrow = narrow;
+
     auto r = getLocalBounds();
     const int side = sideHidden ? 0 : kSide;
     sidePanel = sideHidden ? juce::Rectangle<float>() : juce::Rectangle<int> (14, 14, kSide - 28, getHeight() - 28).toFloat();

@@ -204,9 +204,9 @@ struct SmoothEq
         x = 0.0f;
     }
     void reset() { c[0].reset(); c[1].reset(); x = 1.0f; }
-    void process (const float* in, float* out, bool match)
+    void process (const float* in, float* out, float match)   // match 0..1: how much of the loudness compensation is in
     {
-        const float ga = match ? comp[act] : 1.0f, gb = match ? comp[act ^ 1] : 1.0f;
+        const float ga = 1.0f + (comp[act] - 1.0f) * match, gb = 1.0f + (comp[act ^ 1] - 1.0f) * match;
         for (int ch = 0; ch < 2; ++ch)
         {
             out[ch] = c[act].process (ch, in[ch]) * ga;
@@ -241,6 +241,7 @@ public:
         smooth = (float) (1.0 - std::exp (-1.0 / (0.01 * fs)));
         outG = std::pow (10.0f, outGainDb.load() / 20.0f);
         armed = 0.0f;
+        matchMix = loudnessMatch.load() ? 1.0f : 0.0f;
         limiter.prepare (fs);
     }
 
@@ -251,7 +252,7 @@ public:
         const float pinkT = source.load() == (int) Source::Pink ? 1.0f : 0.0f;
         const float outT = std::pow (10.0f, outGainDb.load() / 20.0f);
         const float armT = inputArmed.load() ? 1.0f : 0.0f;
-        const bool match = loudnessMatch.load();
+        const float matchT = loudnessMatch.load() ? 1.0f : 0.0f;
         float inPk = 0, rawPk = 0;
         bool broken = false;
         limiter.reduction = 1.0f;
@@ -261,6 +262,7 @@ public:
             auto ramp = [this] (float& v, float t) { if (v < t) v = std::fmin (t, v + fadeStep); else if (v > t) v = std::fmax (t, v - fadeStep); };
             ramp (pinkMix, pinkT);
             ramp (armed, armT);
+            ramp (matchMix, matchT);
             for (int k = 0; k < 3; ++k) ramp (w[k], k == target ? 1.0f : 0.0f);
             outG += (outT - outG) * smooth;
 
@@ -277,8 +279,8 @@ public:
             inPk = std::fmax (inPk, std::fmax (std::fabs (x[0]), std::fabs (x[1])));
 
             float t[2], a[2], o[2];
-            task.process (x, t, match);
-            answer.process (x, a, match);
+            task.process (x, t, matchMix);
+            answer.process (x, a, matchMix);
             task.advance (fadeStep); answer.advance (fadeStep);
             for (int ch = 0; ch < 2; ++ch)
             {
@@ -338,7 +340,7 @@ private:
     std::atomic<int> taskVersion { 0 }, answerVersion { 0 };
     int appliedTask = -1, appliedAnswer = -1;
     float w[3] { 1.0f, 0.0f, 0.0f };
-    float pinkMix = 0.0f, armed = 0.0f, outG = 1.0f;
+    float pinkMix = 0.0f, armed = 0.0f, outG = 1.0f, matchMix = 1.0f;
     float fadeStep = 0.001f, smooth = 0.002f;
 };
 

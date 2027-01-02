@@ -23,11 +23,24 @@ struct SchoolClass
     juce::String year, name;
     std::vector<Student> students;
     int rounds = 1;             // current round number
+    int bands = 0, corr = 0;    // the exercise this class is on (0 = not known yet)
     juce::String label() const { return year + " " + name; }
 };
 
 inline juce::String U8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
-inline bool sameName (const juce::String& a, const juce::String& b) { return a.trim().equalsIgnoreCase (b.trim()); }
+// for comparing only: accents typed as separate characters and capitals must not make two people out of one
+inline juce::String foldName (const juce::String& t)
+{
+    static const juce::juce_wchar marks[][3] = { { 'a', 0x328, 0x105 }, { 'c', 0x301, 0x107 }, { 'e', 0x328, 0x119 }, { 'n', 0x301, 0x144 }, { 'o', 0x301, 0xf3 },
+                                                 { 's', 0x301, 0x15b }, { 'z', 0x301, 0x17a }, { 'z', 0x307, 0x17c } };
+    static const juce::juce_wchar caps[][2] = { { 0x104, 0x105 }, { 0x106, 0x107 }, { 0x118, 0x119 }, { 0x141, 0x142 }, { 0x143, 0x144 }, { 0xd3, 0xf3 },
+                                                { 0x15a, 0x15b }, { 0x179, 0x17a }, { 0x17b, 0x17c } };
+    auto s = t.trim().toLowerCase();
+    for (auto& c : caps)  s = s.replaceCharacter (c[0], c[1]);
+    for (auto& m : marks) s = s.replace (juce::String::charToString (m[0]) + juce::String::charToString (m[1]), juce::String::charToString (m[2]));
+    return s;
+}
+inline bool sameName (const juce::String& a, const juce::String& b) { return foldName (a) == foldName (b); }
 
 // a round ends when the first student reaches this many points
 constexpr int kRoundTarget = 5;
@@ -65,12 +78,16 @@ public:
         if (! other.parse (f.loadFileAsString()) || other.classes.empty()) return -1;
         backup ("przed-importem");
         int added = 0;
+        alreadyThere = 0;
         for (auto& oc : other.classes)
         {
             SchoolClass* mine = find (oc.year, oc.name);
             if (mine == nullptr) { classes.push_back (oc); added += (int) oc.students.size(); continue; }
             for (auto& s : oc.students)
-                if (! hasStudent (*mine, s.name)) { mine->students.push_back (s); ++added; }
+            {
+                if (hasStudent (*mine, s.name)) ++alreadyThere;
+                else { mine->students.push_back (s); ++added; }
+            }
         }
         if (current < 0 && ! classes.empty()) current = 0;
         return added;
@@ -98,7 +115,9 @@ public:
     static juce::File backupFolder() { return folder().getChildFile ("Kopie klas"); }
 
     bool lastSaveOk = true;
-    juce::String loadMessage;   // set when the file was damaged
+    juce::String loadMessage;   // set when the file was damaged, incomplete or missing
+    int alreadyThere = 0;       // pupils of the last import who were on the list before (their points stay as they are)
+    int dropped = 0;            // things parse() could not read
 
     // A damaged file is put aside (never overwritten) and the newest good backup is used instead.
     void load()
@@ -106,7 +125,32 @@ public:
         loadMessage = {};
         classes.clear(); current = -1;
         const auto f = file();
-        if (! f.existsAsFile() || parse (f.loadFileAsString())) return;
+        if (! f.existsAsFile())
+        {
+            // gone, but there are copies: an empty list would look as if all the grades were lost
+            for (auto& b : backups())
+                if (parse (b.loadFileAsString()) && ! classes.empty())
+                {
+                    loadMessage = U8 ("Nie było pliku z klasami. Wczytałam kopię: ") + b.getFileNameWithoutExtension() + ".";
+                    return;
+                }
+            classes.clear(); current = -1;
+            return;
+        }
+        if (parse (f.loadFileAsString()))
+        {
+            if (dropped > 0)
+            {
+                juce::File copy;
+                for (auto& old : folder().findChildFiles (juce::File::findFiles, false, "klasy-niepelny*.json"))
+                    if (old.hasIdenticalContentTo (f)) copy = old;   // already kept at an earlier start
+                const bool kept = copy != juce::File();
+                if (! kept) copy = folder().getNonexistentChildFile ("klasy-niepelny " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d"), ".json");
+                if (! kept && ! f.copyFileTo (copy)) blocked = true;
+                loadMessage = U8 ("Części pliku z klasami nie umiem odczytać (") + juce::String (dropped) + U8 ("). Oryginał odłożyłam jako ") + copy.getFileName() + ".";
+            }
+            return;
+        }
         const auto aside = folder().getNonexistentChildFile ("klasy-uszkodzony " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d"), ".json");
         if (! f.copyFileTo (aside)) { loadMessage = U8 ("Nie mogę odczytać pliku z klasami: ") + f.getFullPathName(); blocked = true; return; }
         for (auto& b : backups())
@@ -120,8 +164,13 @@ public:
 
     bool parse (const juce::String& text)
     {
-        classes.clear(); current = -1;
+        classes.clear(); current = -1; dropped = 0;
         juce::var v;
+        auto number = [this] (const juce::var& x)
+        {
+            if (! x.isVoid() && ! x.isInt() && ! x.isInt64() && ! x.isDouble()) ++dropped;
+            return (int) juce::jlimit (0.0, 1.0e6, (double) x);
+        };
         if (juce::JSON::parse (text, v).failed()) return false;
         auto* arr = v["classes"].getArray();
         if (arr == nullptr) return false;
@@ -129,15 +178,25 @@ public:
         {
             SchoolClass sc;
             sc.year = c["year"].toString().trim(); sc.name = c["name"].toString().trim();
-            if (sc.name.isEmpty()) continue;
-            sc.rounds = juce::jmax (1, (int) c["rounds"]);
+            if (! c.isObject()) { ++dropped; continue; }
+            if (sc.name.isEmpty()) { sc.name = "bez nazwy"; ++dropped; }
+            if (sc.year.isEmpty()) sc.year = thisSchoolYear();   // without a year the class could not be picked from the lists
+            sc.rounds = juce::jmax (1, number (c["rounds"]));
+            sc.bands = juce::jlimit (0, 31, number (c["bands"])); sc.corr = juce::jlimit (0, 5, number (c["corr"]));
+            if (! c["students"].isArray()) ++dropped;
             if (auto* st = c["students"].getArray())
                 for (auto& s : *st)
                 {
                     Student x;
-                    x.name = s["name"].toString().trim(); x.total = juce::jmax (0, (int) s["total"]); x.round = juce::jmax (0, (int) s["round"]);
-                    if (x.name.isEmpty()) continue;
-                    if (auto* g = s["grades"].getArray()) for (auto& gv : *g) if ((int) gv >= 1 && (int) gv <= 6) x.grades.add ((int) gv);
+                    x.name = s["name"].toString().trim(); x.total = number (s["total"]); x.round = number (s["round"]);
+                    if (x.name.isEmpty()) { ++dropped; continue; }
+                    if (auto* g = s["grades"].getArray())
+                        for (auto& gv : *g)
+                        {
+                            const int n = (int) gv;
+                            if ((gv.isInt() || gv.isInt64() || gv.isDouble()) && n >= 1 && n <= 6) x.grades.add (n);
+                            if (! (gv.isInt() || gv.isInt64()) || n < 1 || n > 6) ++dropped;
+                        }
                     sc.students.push_back (x);
                 }
             classes.push_back (sc);
@@ -153,6 +212,7 @@ public:
         {
             auto* o = new juce::DynamicObject();
             o->setProperty ("year", c.year); o->setProperty ("name", c.name); o->setProperty ("rounds", c.rounds);
+            if (c.bands > 0) { o->setProperty ("bands", c.bands); o->setProperty ("corr", c.corr); }
             juce::Array<juce::var> st;
             for (auto& s : c.students)
             {
@@ -197,7 +257,7 @@ public:
     static juce::Array<juce::File> backups()   // newest first
     {
         auto a = backupFolder().findChildFiles (juce::File::findFiles, false, "*.json");
-        std::sort (a.begin(), a.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName() > y.getFileName(); });
+        std::sort (a.begin(), a.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileNameWithoutExtension() > y.getFileNameWithoutExtension(); });   // the daily copy is the oldest of its day
         return a;
     }
 
@@ -414,7 +474,7 @@ public:
             dragging = false;
             const int p = (int) seek.getValue();
             seekTo (p);
-            hold = 1;
+            hold = juce::jmax (hold, 1);
         };
         seek.onValueChange = [this] { tPos.setText (fmt ((int) seek.getValue()), juce::dontSendNotification); };
         addAndMakeVisible (seek);
@@ -557,8 +617,7 @@ private:
     {
         static const char* cmds[] = { "set player position to ((player position) - 10)", "previous track", "playpause", "next track", "set player position to ((player position) + 10)" };
         juce::String out;
-        spotifyCall ("tell application \"Spotify\" to " + juce::String (cmds[i]), out);
-        poll();
+        if (spotifyCall ("tell application \"Spotify\" to " + juce::String (cmds[i]), out)) poll();   // no second wait for a hanging Spotify
     }
 
     void seekTo (int seconds)

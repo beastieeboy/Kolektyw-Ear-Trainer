@@ -13,8 +13,26 @@ public:
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise (const juce::String&) override { window = std::make_unique<Window>(); }
-    void shutdown() override { window = nullptr; }
-    void systemRequestedQuit() override { quit(); }
+    void shutdown() override { ask = nullptr; window = nullptr; }
+    void systemRequestedQuit() override
+    {
+        auto* mc = window != nullptr ? dynamic_cast<sl::MainComponent*> (window->getContentComponent()) : nullptr;
+        if (mc == nullptr || mc->saveBeforeQuit()) { quit(); return; }
+        if (asking) return;
+        asking = true;
+        // Esc and Enter both mean "go back"; leaving without the grades takes a click
+        ask = std::make_unique<juce::AlertWindow> (sl::T ("Klasy nie są zapisane"),
+                                                   sl::T ("Nie mogę zapisać punktów i ocen na dysku. Zwolnij miejsce albo zapisz CSV. Jeśli zamkniesz teraz, ostatnie zmiany przepadną."),
+                                                   juce::MessageBoxIconType::WarningIcon);
+        ask->addButton (sl::T ("Wróć"), 0, juce::KeyPress (juce::KeyPress::escapeKey), juce::KeyPress (juce::KeyPress::returnKey));
+        ask->addButton (sl::T ("Zamknij mimo to"), 1);
+        ask->getButton (1)->setWantsKeyboardFocus (false);
+        ask->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+        {
+            asking = false;
+            if (r == 1) quit();
+        }), false);
+    }
 
 private:
     struct Window : public juce::DocumentWindow
@@ -49,6 +67,8 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
     std::unique_ptr<Window> window;
+    std::unique_ptr<juce::AlertWindow> ask;
+    bool asking = false;
 };
 
 START_JUCE_APPLICATION (EarTrainerApp)

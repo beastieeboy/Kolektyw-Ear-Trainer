@@ -20,6 +20,21 @@ struct Zone { float lo, hi; juce::String name, what, tip, en, enWhat, ex; };
 const std::vector<Zone>& zones();
 const Zone* zoneFor (float f);
 
+// Results that survive closing the app: the last days, the streak and how each band is going.
+struct Progress
+{
+    struct Day { juce::String date; int right = 0, asked = 0; };
+    std::vector<Day> days;                       // oldest first, the newest 60
+    std::map<int, std::pair<int,int>> perFreq;   // freq*10 -> (asked, exact)
+    int streak = 0, best = 0, skipped = 0;
+
+    static juce::String today() { return juce::Time::getCurrentTime().formatted ("%Y-%m-%d"); }
+    Day now() const { return days.empty() || days.back().date != today() ? Day { today(), 0, 0 } : days.back(); }
+    void answer (bool correct);
+    juce::String toText() const;
+    void fromText (const juce::String&);
+};
+
 class Look : public juce::LookAndFeel_V4
 {
 public:
@@ -61,7 +76,7 @@ private:
 class InfoBar : public juce::Component
 {
 public:
-    juce::String exercise, exerciseSub, total = T ("–"), streak = "0";
+    juce::String exercise, exerciseSub, total = T ("–"), streak = "0", label = T ("Dziś");
     std::function<void()> onClick;
     void mouseUp (const juce::MouseEvent& e) override { if (onClick && getLocalBounds().contains (e.getPosition())) onClick(); }
     void paint (juce::Graphics&) override;
@@ -90,7 +105,9 @@ public:
     std::vector<int> truth;    // revealed task per band (after check)
     std::vector<int> truthType;
     std::vector<int> pairCol;  // for a task band: column of the answer it was paired with, -1 none
-    int tool = Bell;
+    int tool = Bell;           // filter type given to a newly marked band
+    bool autoType = false;     // shelves only: low bands take a low shelf, high bands a high shelf
+    double fs = 48000.0;       // rate the curves are drawn for = rate of the audio device
     std::vector<int> pts;
     int dirMode = 3;
     int maxSel = 1;
@@ -111,6 +128,7 @@ public:
     {
         const auto n = freqs.size();
         sel.assign (n, 0); selType.assign (n, 0); truthType.assign (n, 0); truth.assign (n, 0); pts.assign (n, -1); pairCol.assign (n, -1);
+        hover = dragIdx = -1; hoverDir = 0; hoverZone = nullptr;   // these point into the old bands
         locked = false; showTask = false; noChange = false; range = 13.0f; verdict = -1; task.clear(); repaint();
     }
     int selectedCount() const { int n = 0; for (int s : sel) n += s != 0; return n; }
@@ -123,6 +141,9 @@ public:
     void mouseExit (const juce::MouseEvent&) override { hover = -1; hoverZone = nullptr; repaint(); }
     void toggle (int idx, int dir);
     void setSel (int idx, int dir);
+    void moveCursor (int step);   // keyboard: previous / next band
+    bool nudge (int dir);         // keyboard: the band at the cursor one step up (boost) or down (cut)
+    void removeAtCursor();
     void testHover (int i, juce::Point<float> m) { hover = i; mouse = m; repaint(); }   // offline snapshot only
     juce::Point<float> bandPoint (int i, double db) const { return { xFor (freqs[(size_t) i]), yFor (db) }; }
 private:
@@ -139,7 +160,9 @@ private:
     float yFor (double db) const;
     int hitIndex (juce::Point<float> p) const;
     int dirFor (float y) const;
-    int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0, startType = Bell;
+    int typeFor (int idx) const;
+    void showCursor();
+    int hover = -1, hoverDir = 0, dragIdx = -1, startSel = 0, startType = Bell, cursor = -1;
     juce::Point<float> mouse;
     void paintZoneOnPlot (juce::Graphics&, juce::Rectangle<float> a, const Zone*);
     void paintPiano (juce::Graphics&, juce::Rectangle<float> r, int focus);
@@ -199,6 +222,13 @@ public:
     void checkAnswer();
     void setListen (Listen l);
     void setLevel (int l);
+    void setExercise (int bands, int corr);
+    bool storeClasses();
+    bool saveBeforeQuit();          // false: the classes still cannot be written
+    void switchClass (int index);
+    void actionClick();
+    static bool (*keyIsRepeating)();   // is the current key event an auto-repeat; replaced in tests
+    const Progress& results() const { return teacherOn() ? classProgress : progress; }
     void advance();                 // after the check: next question (and the next level, when a round was just won)
     void requestCheck (bool fromKey);
     void stepLevel (int dir);
@@ -253,7 +283,9 @@ private:
     std::vector<juce::Component*> sideComponents();
     InfoBar info;
     Meter inMeter;
-    juce::Slider outGain;
+    // the arrows belong to the graph, also after a click on the volume
+    struct VolumeSlider : juce::Slider { bool keyPressed (const juce::KeyPress&) override { return false; } };
+    VolumeSlider outGain;
     juce::ComboBox outBox;
     juce::Label outDevLbl;
     juce::String lastSys;
@@ -263,7 +295,8 @@ private:
     void refreshOutputs (bool force);
     juce::String inChoice;        // "" = the first BlackHole; a microphone is used only when picked by hand
     juce::String wantIn, wantOut, failedPair, audioErr;
-    int problemPoll = 0, silentTicks = 0, retryPoll = 0;
+    int problemPoll = 0, silentTicks = 0, retryPoll = 0, deadPolls = 0;
+    bool probeWasGood = false;
     juce::Component::SafePointer<juce::DialogWindow> audioDlg;
     juce::String systemOutput (juce::AudioIODeviceType*) const;
     juce::Label outLbl, inLbl;
@@ -288,10 +321,17 @@ private:
     SpotifyBar spotify;
     juce::Rectangle<float> teacherPanel;
     std::unique_ptr<juce::AlertWindow> dialog;
-    struct Undo { std::vector<SchoolClass> classes; int current, level; juce::String what; };
+    // a round win also remembers the exercise before and after it, so that only a real level-up is taken back
+    struct Undo { std::vector<SchoolClass> classes; int current; juce::String what; bool pending = false, win = false; int bands0 = 0, corr0 = 0, bands1 = 0, corr1 = 0; };
+    Undo snapshot (const juce::String& what) const;
+    void spendLevelUp();
+    void openDialog (juce::Component* focus, std::function<void (int)> done);
+    std::unique_ptr<juce::TextEditor> namesBox;
+    void rememberExercise();
+    bool ready = false, wasNarrow = false, autoHid = false, lessonOn = false;
     std::deque<Undo> undo;
     void pushUndo (const juce::String& what);
-    void note (const juce::String& text, bool important = false);
+    void note (const juce::String& text, bool important = false, bool evenIfNotSaved = false);
     std::vector<juce::Component*> teacherComponents();
     bool levelUpPending = false;
     bool teacherOn() const { return teacherBtn.getToggleState(); }
@@ -326,8 +366,8 @@ private:
     ListenBox listenBox;
     HintView zoneCard;
     StatusLine status;
-    bool confirmIncomplete = false, enterHeld = false, nHeld = false;
-    juce::uint32 checkedAt = 0;
+    bool confirmIncomplete = false, enterHeld = false, nHeld = false, spaceHeld = false;
+    juce::uint32 checkedAt = 0, questionAt = 0;
     ChoiceGrid toolGrid;
     juce::Label toolLbl;
 
@@ -338,8 +378,10 @@ private:
     std::mt19937 mt { (unsigned) juce::Time::currentTimeMillis() };
     int level = 1;
     bool checked = false;
-    int ptsSum = 0, streak = 0, bestStreak = 0, answeredCount = 0, skipped = 0;
-    std::map<int, std::pair<int,int>> perFreq; // freq*10 -> (asked, exact)
+    Progress progress, classProgress;   // own practice and lessons are counted apart
+    Progress& counting() { return teacherOn() ? classProgress : progress; }
+    void saveProgress();
+    bool shelvesOnly() const { return typeMode() == 2 && corrCount() <= 2; }   // then a bell is never the answer
     Listen listenState = Listen::Clean;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
