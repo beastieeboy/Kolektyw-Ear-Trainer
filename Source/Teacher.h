@@ -141,8 +141,12 @@ public:
         {
             if (dropped > 0)
             {
-                const auto copy = folder().getNonexistentChildFile ("klasy-niepelny " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d"), ".json");
-                if (! f.copyFileTo (copy)) blocked = true;
+                juce::File copy;
+                for (auto& old : folder().findChildFiles (juce::File::findFiles, false, "klasy-niepelny*.json"))
+                    if (old.hasIdenticalContentTo (f)) copy = old;   // already kept at an earlier start
+                const bool kept = copy != juce::File();
+                if (! kept) copy = folder().getNonexistentChildFile ("klasy-niepelny " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d"), ".json");
+                if (! kept && ! f.copyFileTo (copy)) blocked = true;
                 loadMessage = U8 ("Części pliku z klasami nie umiem odczytać (") + juce::String (dropped) + U8 ("). Oryginał odłożyłam jako ") + copy.getFileName() + ".";
             }
             return;

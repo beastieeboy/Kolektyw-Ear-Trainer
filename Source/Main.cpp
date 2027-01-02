@@ -13,18 +13,25 @@ public:
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise (const juce::String&) override { window = std::make_unique<Window>(); }
-    void shutdown() override { window = nullptr; }
+    void shutdown() override { ask = nullptr; window = nullptr; }
     void systemRequestedQuit() override
     {
         auto* mc = window != nullptr ? dynamic_cast<sl::MainComponent*> (window->getContentComponent()) : nullptr;
         if (mc == nullptr || mc->saveBeforeQuit()) { quit(); return; }
         if (asking) return;
         asking = true;
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
-                                          .withTitle (sl::T ("Klasy nie są zapisane"))
-                                          .withMessage (sl::T ("Nie mogę zapisać punktów i ocen na dysku. Zwolnij miejsce albo zapisz CSV. Jeśli zamkniesz teraz, ostatnie zmiany przepadną."))
-                                          .withButton (sl::T ("Wróć")).withButton (sl::T ("Zamknij mimo to")),
-                                      [this] (int r) { asking = false; if (r == 0) quit(); });   // JUCE: the last button returns 0
+        // Esc and Enter both mean "go back"; leaving without the grades takes a click
+        ask = std::make_unique<juce::AlertWindow> (sl::T ("Klasy nie są zapisane"),
+                                                   sl::T ("Nie mogę zapisać punktów i ocen na dysku. Zwolnij miejsce albo zapisz CSV. Jeśli zamkniesz teraz, ostatnie zmiany przepadną."),
+                                                   juce::MessageBoxIconType::WarningIcon);
+        ask->addButton (sl::T ("Wróć"), 0, juce::KeyPress (juce::KeyPress::escapeKey), juce::KeyPress (juce::KeyPress::returnKey));
+        ask->addButton (sl::T ("Zamknij mimo to"), 1);
+        ask->getButton (1)->setWantsKeyboardFocus (false);
+        ask->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r)
+        {
+            asking = false;
+            if (r == 1) quit();
+        }), false);
     }
 
 private:
@@ -60,6 +67,7 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
     std::unique_ptr<Window> window;
+    std::unique_ptr<juce::AlertWindow> ask;
     bool asking = false;
 };
 

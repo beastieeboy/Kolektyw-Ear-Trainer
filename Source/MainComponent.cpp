@@ -1373,7 +1373,7 @@ MainComponent::MainComponent (bool openAudio)
     qGrid.setOptions ({ { "0,5", 5 }, { "0,8", 8 }, { "1,2", 12 }, { "3", 30 }, { "10", 100 }, { T ("25"), 250 } });
     for (auto* gr : { &bandsGrid, &corrGrid, &typeGrid, &gainGrid, &dirGrid, &qGrid }) gr->fontSize = 15.0f;
     for (auto* gr : { &bandsGrid, &corrGrid, &typeGrid, &gainGrid, &dirGrid, &qGrid })
-        gr->onChange = [this] (int) { rebuildBands(); saveSettings(); newQuestion(); };
+        gr->onChange = [this, gr] (int) { if (gr == &bandsGrid || gr == &corrGrid) levelUpPending = false; rebuildBands(); saveSettings(); newQuestion(); };
     // ---- training
     actionBtn.getProperties().set ("solid", true);
     actionBtn.getProperties().set ("fontSize", 22.0f);
@@ -1465,7 +1465,7 @@ MainComponent::~MainComponent()
     stopTimer();
     audioDlg.deleteAndZero();   // its device list still points at our deviceManager
     dialog.reset();
-    if (levelUpPending) { levelUpPending = false; stepLevel (1); }   // the level promised to the class
+    spendLevelUp();   // the level promised to the class
     if (audioOpen)
     {
         deviceManager.removeChangeListener (this);
@@ -1482,11 +1482,14 @@ MainComponent::~MainComponent()
 #if JUCE_MAC
 bool aggregateContainsBlackHole (const juce::String& deviceName);   // AudioDevices.mm
 bool microphoneDenied();
+bool currentKeyIsRepeat();                                           // AppleScript.mm
 #else
+static bool currentKeyIsRepeat() { return false; }
 static bool microphoneDenied() { return false; }
 static bool aggregateContainsBlackHole (const juce::String&) { return false; }
 #endif
 bool (*MainComponent::containsBlackHole) (const juce::String&) = aggregateContainsBlackHole;
+bool (*MainComponent::keyIsRepeating)() = currentKeyIsRepeat;
 
 // Playing into BlackHole (also through a Multi-Output Device that contains it) would feed our output
 // straight back into our input.
@@ -1560,6 +1563,11 @@ void MainComponent::applyDevices()
         return;
     }
     const auto pair = wantIn + "|" + wantOut;
+    auto looksUsable = [&]
+    {
+        const std::unique_ptr<juce::AudioIODevice> probe (type->createDevice (wantOut, wantIn));
+        return probe != nullptr && probe->getLastError().isEmpty() && ! probe->getAvailableSampleRates().isEmpty();
+    };
     if (pair == failedPair && inputOk)
     {
         // the chosen output does not work, so the music goes through another one and must not stop.
@@ -1567,8 +1575,9 @@ void MainComponent::applyDevices()
         engine.inputArmed = wantIn.isNotEmpty();
         if (++retryPoll < 15) return;
         retryPoll = 0;
-        const std::unique_ptr<juce::AudioIODevice> probe (type->createDevice (wantOut, wantIn));
-        if (probe == nullptr || probe->getLastError().isNotEmpty() || probe->getAvailableSampleRates().isEmpty()) return;
+        const bool good = looksUsable(), before = probeWasGood;
+        probeWasGood = good;
+        if (! good || before) return;   // it looked just as good when it failed: trying again would only cut the music
     }
     engine.inputArmed = false;
     if (wantOut.isEmpty()) { audioErr = T ("Nie widzę żadnego wyjścia audio."); return; }
@@ -1589,6 +1598,7 @@ void MainComponent::applyDevices()
     if (err.isEmpty()) { engine.inputArmed = wantIn.isNotEmpty(); audioErr = failedPair = {}; return; }
 
     failedPair = pair;
+    probeWasGood = looksUsable();
     audioErr = T ("Nie mogę otworzyć „") + wantOut + T ("” razem z „") + wantIn + T ("”. Wybierz inne wyjście.");
     if (lastSys.isNotEmpty() && lastSys != wantOut && tryOpen (wantIn, lastSys).isEmpty())
     {
@@ -1653,6 +1663,11 @@ void MainComponent::setTeacherMode (bool on)
 {
     const bool starts = on && ! lessonOn && ready;
     lessonOn = on;
+    if (! on && levelUpPending)
+    {
+        teacherBtn.setToggleState (true, juce::dontSendNotification);   // it belongs to the class, not to the practice after it
+        spendLevelUp();
+    }
     teacherBtn.setToggleState (on, juce::dontSendNotification);
     refreshTeacher();
     // make room for the panel: widen the window if the screen allows it
@@ -1690,7 +1705,7 @@ bool MainComponent::saveBeforeQuit() { return tstore.lastSaveOk || tstore.classe
 void MainComponent::switchClass (int index)
 {
     if (! juce::isPositiveAndBelow (index, (int) tstore.classes.size())) return;
-    if (levelUpPending) { levelUpPending = false; if (index != tstore.current) stepLevel (1); else levelUpPending = true; }
+    if (index != tstore.current) spendLevelUp();
     tstore.current = index;
     const auto& c = tstore.classes[(size_t) index];
     if (teacherOn() && c.bands > 0 && c.corr > 0 && (c.bands != bandCount() || c.corr != corrCount())) setExercise (c.bands, c.corr);
@@ -1928,8 +1943,8 @@ void MainComponent::importClasses()
         if (n < 0) { note (T ("To nie jest plik z klasami: ") + f.getFileName(), true); return; }
         undo.push_back (before);
         undoBtn.setEnabled (true);
-        storeClasses();
-        refreshTeacher();
+        if (before.current < 0 && tstore.current >= 0) switchClass (tstore.current);
+        else { storeClasses(); refreshTeacher(); }
         note (T ("Nowych uczniów z pliku: ") + juce::String (n)
               + (tstore.alreadyThere > 0 ? T (". Już byli na liście: ") + juce::String (tstore.alreadyThere) + T (", ich punktów i ocen nie ruszałam.") : juce::String (".")));
     });
@@ -2126,6 +2141,7 @@ float MainComponent::currentQ() const { return juce::jmax (5, qGrid.getSelected(
 
 void MainComponent::setLevel (int l)
 {
+    levelUpPending = false;   // the level is set right here
     level = juce::jlimit (1, kLevels, l);
     bandsGrid.setSelected (levelBands (level));
     corrGrid.setSelected (levelCorr (level));
@@ -2136,6 +2152,7 @@ void MainComponent::setLevel (int l)
 
 void MainComponent::setExercise (int bands, int corr)
 {
+    levelUpPending = false;
     bandsGrid.setSelected (bands);
     corrGrid.setSelected (corr);
     rebuildBands();
@@ -2200,7 +2217,6 @@ void MainComponent::newQuestion()
     engine.setTask (taskMoves);
     engine.setAnswer ({});
     checked = false;
-    levelUpPending = false;   // only advance() spends it; an exercise changed by hand cancels it
     questionAt = juce::Time::getMillisecondCounter();
     status.checked = false;
     board.fs = engine.sampleRate();
@@ -2351,7 +2367,13 @@ void MainComponent::saveProgress()
 void MainComponent::advance()
 {
     if (checked && juce::Time::getMillisecondCounter() - checkedAt < 400) return;   // a double Enter must not wipe the result
-    if (! levelUpPending) { newQuestion(); return; }
+    if (levelUpPending) spendLevelUp(); else newQuestion();
+}
+
+// the level promised to the class that has just won a round
+void MainComponent::spendLevelUp()
+{
+    if (! levelUpPending) return;
     const int b = bandCount(), c = corrCount();
     levelUpPending = false;
     stepLevel (1);
@@ -2447,10 +2469,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& kp)
     if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr) return false;   // typing, not playing
     if (mods.isCommandDown() && ! mods.isShiftDown() && (c == 'z' || c == 'Z'))
     {
-        // one press = one step back: a held key repeats faster than this
-        const auto t = juce::Time::getMillisecondCounter();
-        if (teacherVisible() && t - lastUndoKey > 300) undoTeacher();
-        lastUndoKey = t;
+        if (teacherVisible() && ! keyIsRepeating()) undoTeacher();   // one press = one step back, also when held
         return true;
     }
     if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
@@ -2559,8 +2578,8 @@ void MainComponent::paint (juce::Graphics& g)
 void MainComponent::setSideHidden (bool h)
 {
     sideHidden = h;
-    autoHid = false;
-    if (props != nullptr) props->setValue ("sideHidden", h);
+    autoHid = h && teacherOn() && getWidth() < 1500;   // a choice made for lack of room is not a preference
+    if (props != nullptr && ! (teacherOn() && getWidth() < 1500)) props->setValue ("sideHidden", h);
     resized();
     repaint();
 }

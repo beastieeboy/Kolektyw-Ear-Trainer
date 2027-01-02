@@ -258,8 +258,30 @@ static void testQuiz()
     for (int i = 0; i < 3; ++i) m.switchClass (0);
     for (auto& st : ts.cls()->students) st.round = 0;
     for (int i = 0; i < 3; ++i) m.teacherAward (0, 1);
-    for (int i = 0; i < 10; ++i) m.keyPressed (key ('z', 'z', juce::ModifierKeys::commandModifier));
+    const auto real = MainComponent::keyIsRepeating;
+    for (int i = 0; i < 10; ++i) { m.keyPressed (key ('z', 'z', juce::ModifierKeys::commandModifier)); MainComponent::keyIsRepeating = [] { return true; }; }
     CHECK (ts.cls()->students[0].round == 2, "held Cmd+Z = one step (%d)", ts.cls()->students[0].round);
+    MainComponent::keyIsRepeating = real;
+    m.keyPressed (key ('z', 'z', juce::ModifierKeys::commandModifier));
+    CHECK (ts.cls()->students[0].round == 1, "a second press right after it = another step");
+
+    // a win, then another class and back: undo still takes the level down; private practice never gets it
+    const int won = m.getLevel();
+    for (auto& st : ts.cls()->students) st.round = 4;
+    m.teacherAward (0, 1);
+    m.switchClass (1); m.switchClass (0);
+    CHECK (m.getLevel() == won + 1, "the promised level is paid when the class changes");
+    m.undoTeacher();
+    CHECK (m.getLevel() == won, "and undo takes it back");
+    for (auto& st : ts.cls()->students) st.round = 4;
+    m.teacherAward (0, 1); m.newQuestion(); m.advance();
+    CHECK (m.getLevel() == won + 1, "a changed setting does not cancel the promised level");
+    for (auto& st : ts.cls()->students) st.round = 4;
+    m.teacherAward (0, 1);
+    const int bandsBefore = ts.cls()->bands;
+    m.setTeacherMode (false); m.advance();
+    CHECK (ts.cls()->bands > bandsBefore, "switching the lesson off keeps the level with the class");
+    m.setTeacherMode (true);
 
     // the pupils stay when the window gets narrow
     m.setSize (1300, 860);
@@ -267,6 +289,8 @@ static void testQuiz()
     m.testSideHidden (false);
     CHECK (! m.teacherVisible(), "Tab opens the settings for a moment");
     m.testSideHidden (true);
+    m.setSize (1620, 860);
+    CHECK (m.settings()->getBoolValue ("sideHidden", false) == false && m.teacherVisible(), "a narrow window is not remembered as a wish to hide the settings");
     m.setTeacherMode (false);
 
     // keyboard only: find the band and answer
@@ -349,7 +373,8 @@ static void testProgress()
 }
 
 // ---- audio devices, with a fake CoreAudio
-struct FakeHw { juce::String name; bool in, out; juce::Array<double> rates; };
+struct FakeHw { juce::String name; bool in, out; juce::Array<double> rates; bool busy = false; };
+static int opened = 0;
 static std::vector<FakeHw> hw;
 static juce::String hwDefaultOut;
 static const FakeHw* findHw (const juce::String& n) { for (auto& h : hw) if (h.name == n) return &h; return nullptr; }
@@ -367,7 +392,7 @@ struct FakeDevice : juce::AudioIODevice
     juce::Array<double> getAvailableSampleRates() override { return rates; }
     juce::Array<int> getAvailableBufferSizes() override { return { 512 }; }
     int getDefaultBufferSize() override { return 512; }
-    juce::String open (const juce::BigInteger& a, const juce::BigInteger& b, double s, int) override { ic = a; oc = b; sr = s; isOn = true; return {}; }
+    juce::String open (const juce::BigInteger& a, const juce::BigInteger& b, double s, int) override { if (auto* h = findHw (o); h != nullptr && h->busy) return "busy"; ++opened; ic = a; oc = b; sr = s; isOn = true; return {}; }
     void close() override { isOn = false; }
     bool isOpen() override { return isOn; }
     void start (juce::AudioIODeviceCallback* c) override { cb = c; if (c) c->audioDeviceAboutToStart (this); }
@@ -463,6 +488,14 @@ static void testDevices()
             for (int i = 0; i < 4; ++i) mf.pollDevices();
             auto* d2 = mf.deviceManager.getCurrentAudioDevice();
             CHECK (d2 != nullptr && d2->isPlaying() && mf.engine.inputArmed, "a device that died by itself is started again");
+        }
+        {
+            FakeHw held { "AirPods", false, true, ok, true };   // looks fine, but another program holds it
+            hw = { bh, mic, spk, held };
+            MainComponent mh (false); plug (mh);
+            const int n = opened;
+            for (int i = 0; i < 100; ++i) mh.pollDevices();
+            CHECK (opened == n && mh.engine.inputArmed && pairOf (mh) == "BlackHole 2ch > MacBook Speakers", "a busy output is not tried over and over while music plays");
         }
         hw = { bh, mic, spk, call };
         hwDefaultOut = "MacBook Speakers"; t->changed(); m.pollDevices();

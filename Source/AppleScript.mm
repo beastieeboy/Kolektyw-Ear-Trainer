@@ -14,6 +14,12 @@ bool appIsRunning (const juce::String& bundleId)
     return apps != nil && [apps count] > 0;
 }
 
+bool currentKeyIsRepeat()
+{
+    NSEvent* e = [NSApp currentEvent];
+    return e != nil && [e type] == NSEventTypeKeyDown && [e isARepeat];
+}
+
 juce::String runAppleScript (const juce::String& source, int& errorCode, juce::String& errorText)
 {
     errorCode = 0; errorText = {};

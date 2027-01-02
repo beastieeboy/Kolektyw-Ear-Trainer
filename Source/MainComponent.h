@@ -227,6 +227,7 @@ public:
     bool saveBeforeQuit();          // false: the classes still cannot be written
     void switchClass (int index);
     void actionClick();
+    static bool (*keyIsRepeating)();   // is the current key event an auto-repeat; replaced in tests
     const Progress& results() const { return teacherOn() ? classProgress : progress; }
     void advance();                 // after the check: next question (and the next level, when a round was just won)
     void requestCheck (bool fromKey);
@@ -282,7 +283,9 @@ private:
     std::vector<juce::Component*> sideComponents();
     InfoBar info;
     Meter inMeter;
-    juce::Slider outGain;
+    // the arrows belong to the graph, also after a click on the volume
+    struct VolumeSlider : juce::Slider { bool keyPressed (const juce::KeyPress&) override { return false; } };
+    VolumeSlider outGain;
     juce::ComboBox outBox;
     juce::Label outDevLbl;
     juce::String lastSys;
@@ -293,6 +296,7 @@ private:
     juce::String inChoice;        // "" = the first BlackHole; a microphone is used only when picked by hand
     juce::String wantIn, wantOut, failedPair, audioErr;
     int problemPoll = 0, silentTicks = 0, retryPoll = 0, deadPolls = 0;
+    bool probeWasGood = false;
     juce::Component::SafePointer<juce::DialogWindow> audioDlg;
     juce::String systemOutput (juce::AudioIODeviceType*) const;
     juce::Label outLbl, inLbl;
@@ -320,7 +324,7 @@ private:
     // a round win also remembers the exercise before and after it, so that only a real level-up is taken back
     struct Undo { std::vector<SchoolClass> classes; int current; juce::String what; bool pending = false, win = false; int bands0 = 0, corr0 = 0, bands1 = 0, corr1 = 0; };
     Undo snapshot (const juce::String& what) const;
-    juce::uint32 lastUndoKey = 0;
+    void spendLevelUp();
     void openDialog (juce::Component* focus, std::function<void (int)> done);
     std::unique_ptr<juce::TextEditor> namesBox;
     void rememberExercise();
