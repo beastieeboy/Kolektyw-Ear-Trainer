@@ -1,6 +1,7 @@
 // macOS: does this output device (an aggregate / Multi-Output Device) contain BlackHole?
 #import <Foundation/Foundation.h>
 #import <CoreAudio/CoreAudio.h>
+#import <AVFoundation/AVFoundation.h>
 #include <juce_core/juce_core.h>
 
 namespace sl
@@ -14,6 +15,17 @@ static juce::String stringProperty (AudioObjectID id, AudioObjectPropertySelecto
     const auto r = juce::String::fromCFString (s);
     CFRelease (s);
     return r;
+}
+
+// "Don't Allow" makes macOS deliver silence from every input, BlackHole included
+bool microphoneDenied()
+{
+    if (@available (macOS 10.14, *))
+    {
+        const auto s = [AVCaptureDevice authorizationStatusForMediaType: AVMediaTypeAudio];
+        return s == AVAuthorizationStatusDenied || s == AVAuthorizationStatusRestricted;
+    }
+    return false;
 }
 
 bool aggregateContainsBlackHole (const juce::String& deviceName)

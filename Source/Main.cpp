@@ -14,7 +14,18 @@ public:
 
     void initialise (const juce::String&) override { window = std::make_unique<Window>(); }
     void shutdown() override { window = nullptr; }
-    void systemRequestedQuit() override { quit(); }
+    void systemRequestedQuit() override
+    {
+        auto* mc = window != nullptr ? dynamic_cast<sl::MainComponent*> (window->getContentComponent()) : nullptr;
+        if (mc == nullptr || mc->saveBeforeQuit()) { quit(); return; }
+        if (asking) return;
+        asking = true;
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle (sl::T ("Klasy nie są zapisane"))
+                                          .withMessage (sl::T ("Nie mogę zapisać punktów i ocen na dysku. Zwolnij miejsce albo zapisz CSV. Jeśli zamkniesz teraz, ostatnie zmiany przepadną."))
+                                          .withButton (sl::T ("Wróć")).withButton (sl::T ("Zamknij mimo to")),
+                                      [this] (int r) { asking = false; if (r == 0) quit(); });   // JUCE: the last button returns 0
+    }
 
 private:
     struct Window : public juce::DocumentWindow
@@ -49,6 +60,7 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
     std::unique_ptr<Window> window;
+    bool asking = false;
 };
 
 START_JUCE_APPLICATION (EarTrainerApp)

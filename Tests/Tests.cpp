@@ -107,6 +107,20 @@ static void testEngineSafety()
         float pk = 0; for (float v : L) pk = std::max (pk, std::abs (v));
         CHECK (pk == 0.0f, "an input we did not choose stays silent");
     }
+    {
+        // loudness match switched while the EQ plays
+        Engine e; e.outGainDb = -6; e.loudnessMatch = false; e.listen = 1; e.setTask ({ { 125, 9, 1.2f }, { 800, 9, 1.2f } }); e.prepare (48000);
+        std::vector<float> in (512); const float* ins[1] = { in.data() };
+        double ph = 0; float last = 0, step = 0, own = 0;
+        for (int i = 0; i < 200; ++i)
+        {
+            if (i == 100) e.loudnessMatch = true;
+            for (auto& v : in) { v = 0.1f * (float) std::sin (ph); ph += 2 * M_PI * 110 / 48000; }
+            e.process (ins, 1, out, 2, 512);
+            for (float v : L) { auto& mx = i >= 100 ? step : own; if (i > 10) mx = std::max (mx, std::abs (v - last)); last = v; }
+        }
+        CHECK (step < own * 1.1f, "loudness match switches without a click (%.5f, before %.5f)", step, own);
+    }
 }
 
 // ---- class file: damage, backups, CSV
@@ -114,7 +128,7 @@ static void testStore (const juce::File& dir)
 {
     TeacherStore s;
     Student a; a.name = U8 ("Żaneta; \"Ż\""); a.total = 7; a.grades.add (5);
-    SchoolClass c; c.year = "2026/2027"; c.name = "3A"; c.students = { a };
+    SchoolClass c; c.year = "2026/2027"; c.name = "3A"; c.students = { a }; c.bands = 9; c.corr = 2;
     s.classes = { c }; s.current = 0;
     CHECK (s.save() && TeacherStore::file().isAChildOf (dir), "classes saved inside the test folder");
     CHECK (s.save() && TeacherStore::backups().size() == 1, "daily backup made (%d)", TeacherStore::backups().size());
@@ -127,6 +141,24 @@ static void testStore (const juce::File& dir)
     CHECK (TeacherStore::cell ("=1+1") == "\"'=1+1\"", "CSV name is never a formula");
     auto junk = dir.getChildFile ("junk.json"); junk.replaceWithText ("[1,2,3]");
     CHECK (b.importFrom (junk) == -1 && b.classes.size() == 1, "a file without classes is refused");
+    CHECK (b.classes[0].bands == 9 && b.classes[0].corr == 2, "a class keeps its exercise");
+
+    // the newest copy of a day wins over the daily one made before it
+    const auto day = TeacherStore::backups()[0].getFileNameWithoutExtension().substring (0, 10);
+    auto later = c; later.students[0].total = 99;
+    TeacherStore l; l.classes = { later }; l.current = 0;
+    TeacherStore::backupFolder().getChildFile (day + " 235959 przed-importem.json").replaceWithText (l.toJson());
+    TeacherStore::file().deleteFile();
+    TeacherStore g; g.load();
+    CHECK (g.classes.size() == 1 && g.classes[0].students[0].total == 99 && g.loadMessage.isNotEmpty(), "missing file: the newest copy comes back, with a message");
+
+    TeacherStore::file().replaceWithText (R"({"classes":[{"students":[{"name":"Ola","total":3000000000,"grades":[5,"bdb"]}]}],"current":0})");
+    TeacherStore p; p.load();
+    CHECK (p.classes.size() == 1 && p.classes[0].year.isNotEmpty() && p.classes[0].students[0].total == 1000000 && p.loadMessage.isNotEmpty()
+           && dir.getNumberOfChildFiles (juce::File::findFiles, "klasy-niepelny*") == 1, "partly readable file: nobody disappears, the original is kept");
+    TeacherStore::file().deleteFile();
+    CHECK (sameName (U8 ("Z\xcc\x87" "aneta \xc5\x81" "UKASZ"), U8 ("\xc5\xbb" "aneta \xc5\x82" "ukasz")), "the same name typed two ways is one person");
+    CHECK (! sameName ("Ola", U8 ("Óla")), "different letters stay different");
     CHECK (! TeacherStore::writeSafely (juce::File ("/dev/null/nope/klasy.json"), "x"), "failed write is reported");
 }
 
@@ -181,17 +213,139 @@ static void testQuiz()
     m.teacherAward (0, 1);
     CHECK (m.board.verdict == 0 && m.getLevel() == lvl && ts.cls()->students[0].grades.size() == 1, "win: grade given, checked answer stays");
     juce::Thread::sleep (420);
+    m.teacherAward (1, 1);
+    m.undoTeacher();   // someone else's point: the win and its promised level stay
+    CHECK (ts.cls()->students[0].grades.size() == 1, "undo of a later point keeps the grade");
     m.undoTeacher();
     CHECK (ts.cls()->students[0].grades.isEmpty() && ts.cls()->students[0].round == 4 && ts.cls()->students[1].round == 3, "undo takes the grade back");
     m.teacherAward (0, 1);
     m.advance();
     CHECK (m.getLevel() == lvl + 1, "next question is one level up: %d", m.getLevel());
 
+    // a winning point that comes late does not swap the question
+    m.setTeacherMode (true);
+    for (auto& st : ts.cls()->students) st.round = 4;
+    const auto asked = m.taskMoves;
+    const int lv = m.getLevel();
+    m.teacherAward (1, 1);
+    CHECK (sameTask (asked, m.taskMoves) && m.getLevel() == lv, "late winning point leaves the question alone");
+    m.teacherAward (0, 1); m.undoTeacher();
+    m.advance();
+    CHECK (m.getLevel() == lv + 1, "and the next one is a level up, also after an unrelated undo");
+    m.undoTeacher();
+    CHECK (m.getLevel() == lv && ts.cls()->students[1].grades.isEmpty(), "undo of the win takes the level back");
+    m.setLevel (lv + 3); m.teacherAward (0, 1);
+    const int after = m.getLevel(); m.setLevel (after + 2); m.undoTeacher();
+    CHECK (m.getLevel() == after + 2, "undo of a plain point never moves the level");
+    for (auto& st : ts.cls()->students) st.round = 4;
+    m.teacherAward (0, 1); m.stepLevel (1);
+    const int manual = m.getLevel(); m.advance();
+    CHECK (m.getLevel() == manual, "no double level up after changing it by hand");
+
+    // every class has its own exercise
+    SchoolClass c2; c2.year = "2026/2027"; c2.name = "V"; c2.bands = 3; c2.corr = 1;
+    ts.classes.push_back (c2);
+    m.switchClass (1);
+    CHECK (m.getLevel() == 1, "another class has its own level");
+    m.stepLevel (1);
+    m.switchClass (0);
+    CHECK (m.getLevel() == manual, "and the first one is where it was: %d (%d)", m.getLevel(), manual);
+    m.switchClass (1);
+    CHECK (m.getLevel() == 2, "both are remembered");
+
+    // holding Cmd+Z takes back one step
+    m.setSize (1620, 860);
+    for (int i = 0; i < 3; ++i) m.switchClass (0);
+    for (auto& st : ts.cls()->students) st.round = 0;
+    for (int i = 0; i < 3; ++i) m.teacherAward (0, 1);
+    for (int i = 0; i < 10; ++i) m.keyPressed (key ('z', 'z', juce::ModifierKeys::commandModifier));
+    CHECK (ts.cls()->students[0].round == 2, "held Cmd+Z = one step (%d)", ts.cls()->students[0].round);
+
+    // the pupils stay when the window gets narrow
+    m.setSize (1300, 860);
+    CHECK (m.teacherVisible(), "narrow window keeps the pupils");
+    m.testSideHidden (false);
+    CHECK (! m.teacherVisible(), "Tab opens the settings for a moment");
+    m.testSideHidden (true);
+    m.setTeacherMode (false);
+
+    // keyboard only: find the band and answer
+    m.setLevel (5);
+    do m.newQuestion(); while (m.taskMoves.empty());
+    const auto t0 = m.taskMoves[0];
+    for (int i = 0; i < 40; ++i) m.keyPressed (key (juce::KeyPress::leftKey));
+    for (size_t i = 0; m.board.freqs[i] != t0.freq; ++i) m.keyPressed (key (juce::KeyPress::rightKey));
+    m.keyPressed (key (t0.gainDb > 0 ? juce::KeyPress::upKey : juce::KeyPress::downKey));
+    m.keyStateChanged (false); m.keyPressed (key (juce::KeyPress::returnKey));
+    CHECK (m.board.verdict == 1, "arrows and Enter are enough to answer");
+
+    // double click on "Następne"
+    juce::Thread::sleep (420);
+    m.actionClick(); m.actionClick();
+    CHECK (m.board.verdict < 0, "second half of a double click answers nothing");
+
+    // fewer bands with the mouse over the last one
+    m.setLevel (14); m.board.testHover (30, {}); m.setLevel (1);
+    m.createComponentSnapshot (m.getLocalBounds());
+    CHECK (true, "fewer bands under the mouse is safe");
+
     // + always changes the exercise
     m.setLevel (1);
     bool differs = true; int guard = 0;
     while (m.getLevel() < 70 && ++guard < 80) { const auto f = m.board.freqs.size(); const int k = m.board.maxSel; m.stepLevel (1); differs &= f != m.board.freqs.size() || k != m.board.maxSel; }
     CHECK (differs && m.getLevel() == 70, "every step up is a different exercise (%d steps)", guard);
+}
+
+// ---- shelves only: the right band and direction is always a right answer; a marked band keeps its filter
+static void testShelves()
+{
+    {
+        juce::PropertiesFile::Options o;
+        juce::PropertiesFile f (TeacherStore::folderOverride().getChildFile ("test.settings"), o);
+        f.setValue ("types", 2); f.setValue ("teacher", false); f.save();
+    }
+    MainComponent m (false);
+    bool all = true;
+    for (int lvl : { 1, 4, 14, 15, 20 })
+    {
+        m.setLevel (lvl);
+        for (int i = 0; i < 20; ++i)
+        {
+            do m.newQuestion(); while (m.taskMoves.empty());
+            for (auto& t : m.taskMoves)
+                for (size_t b = 0; b < m.board.freqs.size(); ++b)
+                    if (m.board.freqs[b] == t.freq) m.board.toggle ((int) b, t.gainDb > 0 ? 1 : -1);   // no tool chosen
+            m.checkAnswer();
+            all &= m.board.verdict == 1;
+        }
+    }
+    CHECK (all, "shelves only: no hidden filter trap");
+    BandBoard b; b.setBands ({ 125, 800, 4000 }); b.maxSel = 2;
+    b.tool = LowShelf; b.toggle (0, 1); b.tool = HighShelf; b.setSel (0, -1);
+    CHECK (b.selType[0] == LowShelf && b.sel[0] == -1, "moving a mark keeps its filter");
+    b.toggle (0, -1);
+    CHECK (b.sel[0] == 0, "a click takes the mark away whatever the tool is");
+}
+
+// ---- results survive a restart; lessons and own practice are apart
+static void testProgress()
+{
+    TeacherStore::folderOverride().getChildFile ("test.settings").deleteFile();
+    int asked = 0;
+    {
+        MainComponent m (false);
+        for (int i = 0; i < 3; ++i) { do m.newQuestion(); while (m.taskMoves.empty()); answerRight (m); m.checkAnswer(); }
+        m.newQuestion(); m.keyPressed (key ('n', 'n'));
+        asked = m.results().now().asked;
+        m.setTeacherMode (true);
+        CHECK (m.results().now().asked == 0, "a lesson starts with its own score");
+        m.setTeacherMode (false);
+    }
+    MainComponent m (false);
+    const auto& p = m.results();
+    CHECK (asked == 3 && p.now().asked == 3 && p.now().right == 3 && p.streak == 3 && p.skipped == 1 && ! p.perFreq.empty(), "score, streak and bands come back after a restart");
+    Progress q; q.fromText ("{broken"); q.fromText (R"({"days":[["x",9,2],5],"streak":-4})");
+    CHECK (q.days.empty() && q.streak == 0, "damaged results are harmless");
 }
 
 // ---- audio devices, with a fake CoreAudio
@@ -291,6 +445,26 @@ static void testDevices()
         hw = { bh, mic, spk, call }; hwDefaultOut = "AirPods";
         MainComponent m (false); auto* t = plug (m);
         CHECK (m.audioProblem().contains ("AirPods"), "device that will not open is reported: %s", m.audioProblem().toRawUTF8());
+        // picked by hand, so the app falls back to another output: the music must go on
+        {
+            juce::PropertiesFile::Options o;
+            juce::PropertiesFile f (TeacherStore::folderOverride().getChildFile ("test.settings"), o);
+            f.setValue ("outDev", "AirPods"); f.save();
+            hwDefaultOut = "MacBook Speakers";
+            MainComponent mf (false); plug (mf);
+            bool armed = mf.engine.inputArmed;
+            for (int i = 0; i < 20; ++i) { mf.pollDevices(); armed &= mf.engine.inputArmed; }
+            CHECK (armed && pairOf (mf) == "BlackHole 2ch > MacBook Speakers", "fallback output keeps playing");
+            for (auto& h : hw) if (h.name == "AirPods") h.rates = ok;
+            for (int i = 0; i < 20; ++i) mf.pollDevices();
+            CHECK (pairOf (mf) == "BlackHole 2ch > AirPods" && mf.audioProblem().isEmpty(), "and the chosen one is used again when it recovers: %s", pairOf (mf).toRawUTF8());
+            auto* dead = mf.deviceManager.getCurrentAudioDevice();
+            dead->stop(); dead->close();
+            for (int i = 0; i < 4; ++i) mf.pollDevices();
+            auto* d2 = mf.deviceManager.getCurrentAudioDevice();
+            CHECK (d2 != nullptr && d2->isPlaying() && mf.engine.inputArmed, "a device that died by itself is started again");
+        }
+        hw = { bh, mic, spk, call };
         hwDefaultOut = "MacBook Speakers"; t->changed(); m.pollDevices();
         CHECK (pairOf (m) == "BlackHole 2ch > MacBook Speakers" && m.engine.inputArmed && m.audioProblem().isEmpty(), "and the input survives it: %s", pairOf (m).toRawUTF8());
     }
@@ -394,6 +568,8 @@ int main (int argc, char** argv)
     testEngineSafety();
     testStore (sandbox);
     testQuiz();
+    testShelves();
+    testProgress();
     testDevices();
 
     // 7. UI snapshots
@@ -463,6 +639,7 @@ int main (int argc, char** argv)
                 auto* cc = t2.cls();
                 CHECK (cc->students[0].grades.size() == 1 && cc->students[0].grades[0] == 5, "first win = (5), grades %d", cc->students[0].grades.size());
                 CHECK (cc->rounds == 2 && cc->students[1].round == 0, "round ended for all: rounds %d, B round %d", cc->rounds, cc->students[1].round);
+                mt.advance();
                 CHECK (mt.getLevel() == 4, "level up after round: %d (4)", mt.getLevel());
                 for (int i = 0; i < 5; ++i) mt.teacherAward (0, 1);
                 CHECK (cc->students[0].grades.getLast() == 6, "second win = (6): %d", cc->students[0].grades.getLast());
